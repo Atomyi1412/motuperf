@@ -1693,7 +1693,7 @@ namespace MoTuPerf.Desktop.UiTests
                 var chinese = window.FindControl<RadioButton>("ChineseLanguage");
                 var english = window.FindControl<RadioButton>("EnglishLanguage");
                 Assert.True(dark.IsChecked);
-                Assert.True(chinese.IsChecked);
+                Assert.NotEqual(chinese.IsChecked, english.IsChecked);
                 light.IsChecked = true;
                 Assert.Equal("light", AppThemeManager.Current.Id);
                 Assert.False(dark.IsChecked);
@@ -1701,6 +1701,7 @@ namespace MoTuPerf.Desktop.UiTests
                 Assert.Equal("retro-sage", AppThemeManager.Current.Id);
                 Assert.False(light.IsChecked);
                 Assert.True(green.IsChecked);
+                chinese.IsChecked = true;
                 english.IsChecked = true;
                 Assert.False(chinese.IsChecked);
                 Assert.True(green.IsChecked);

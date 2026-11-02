@@ -13,6 +13,8 @@ namespace MoTuPerf.Desktop
         {
             _originalTheme = AppThemeManager.Current.Id;
             Avalonia.Markup.Xaml.AvaloniaXamlLoader.Load(this);
+            if (System.IO.File.Exists(LanguageSettingsStore.DefaultPath))
+                this.FindControl<RadioButton>(AppLanguageManager.IsChinese ? "ChineseLanguage" : "EnglishLanguage").IsChecked = true;
             foreach (string name in new[] { "DarkTheme", "LightTheme", "GreenTheme" })
                 this.FindControl<RadioButton>(name).IsCheckedChanged += PreviewTheme;
             this.FindControl<RadioButton>(_originalTheme == "light" ? "LightTheme" : _originalTheme == "retro-sage" ? "GreenTheme" : "DarkTheme").IsChecked = true;

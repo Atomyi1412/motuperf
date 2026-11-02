@@ -8,6 +8,16 @@ namespace MoTuPerf.Desktop.Tests
 {
     public sealed class AppThemeManagerTests
     {
+        [Theory]
+        [InlineData(true, false, true)]
+        [InlineData(true, true, false)]
+        [InlineData(false, false, false)]
+        [InlineData(false, true, true)]
+        public void FirstRunMarkerUsesPlatformSpecificMeaning(bool isMac, bool markerExists, bool expected)
+        {
+            Assert.Equal(expected, MainWindow.ShouldShowFirstRunSetup(isMac, markerExists));
+        }
+
         [Fact]
         public void RegistryContainsCompleteThemesWithUniqueIds()
         {

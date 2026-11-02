@@ -44,15 +44,18 @@ namespace MoTuPerf.Desktop
             _curveAnalysisWorkspace?.SetLanguage(AppLanguageManager.IsChinese);
             Opened += async delegate
             {
-                string marker = System.IO.Path.Combine(AppContext.BaseDirectory, ".first-run-setup");
-                if (File.Exists(marker))
+                bool isMac = OperatingSystem.IsMacOS();
+                string marker = isMac
+                    ? System.IO.Path.Combine(CSharpIosPerfMonitor.RuntimeTools.DataDirectory, ".first-run-setup-complete")
+                    : System.IO.Path.Combine(AppContext.BaseDirectory, ".first-run-setup");
+                if (ShouldShowFirstRunSetup(isMac, File.Exists(marker)))
                 {
                     var setup = new FirstRunSetupWindow();
                     bool confirmed = await setup.ShowDialog<bool>(this);
                     if (confirmed)
                     {
                         (DataContext as MainWindowViewModel)?.RefreshThemePresentation();
-                        try { File.Delete(marker); } catch { }
+                        try { if (isMac) File.WriteAllText(marker, "1"); else File.Delete(marker); } catch { }
                     }
                 }
                 await Task.Delay(800);
@@ -81,6 +84,11 @@ namespace MoTuPerf.Desktop
                 _devicePickerGate.Dispose();
                 _screenshotViewerGate.Dispose();
             };
+        }
+
+        internal static bool ShouldShowFirstRunSetup(bool isMac, bool markerExists)
+        {
+            return isMac ? !markerExists : markerExists;
         }
 
         private void ViewModelPropertyChanged(object sender, PropertyChangedEventArgs e)

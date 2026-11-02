@@ -26,6 +26,13 @@
           <StackPanel Margin="22,10,18,12" Spacing="9">
           <Border Classes="helpSection">
             <StackPanel>
+              <TextBlock Text="v1.0.2" Classes="helpTitle" />
+              <TextBlock Text="2026-11-02" Classes="dialogHint" />
+              <TextBlock Classes="helpBody" TextWrapping="Wrap" Text="• 修复 macOS 首次打开时未显示主题和指标语言选择的问题，并保留已有偏好。" />
+            </StackPanel>
+          </Border>
+          <Border Classes="helpSection">
+            <StackPanel>
               <TextBlock Text="v1.0.1" Classes="helpTitle" />
               <TextBlock Text="2026-10-30" Classes="dialogHint" />
               <TextBlock Classes="helpBody" TextWrapping="Wrap" Text="• 首次设置主题时同步预览主界面与设置窗口，取消时恢复原主题。" />
@@ -36,13 +43,6 @@
               <TextBlock Text="v1.0.0" Classes="helpTitle" />
               <TextBlock Text="2026-10-30" Classes="dialogHint" />
               <TextBlock Classes="helpBody" TextWrapping="Wrap" Text="• 保持原有 Windows 安装和卸载界面，避免改变用户熟悉的安装流程。&#10;• 全新安装首次启动时可选择界面主题和指标名称语言，升级时保留已有设置。" />
-            </StackPanel>
-          </Border>
-          <Border Classes="helpSection">
-            <StackPanel>
-              <TextBlock Text="v0.56.1" Classes="helpTitle" />
-              <TextBlock Text="2026-10-30" Classes="dialogHint" />
-              <TextBlock Classes="helpBody" TextWrapping="Wrap" Text="• 采集过程中禁用曲线分析入口，停止采集后恢复，避免误切换界面。" />
             </StackPanel>
           </Border>
         </StackPanel>
