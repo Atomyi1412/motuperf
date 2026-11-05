@@ -100,7 +100,8 @@ namespace CSharpIosPerfMonitor
         {
             get
             {
-                return FirstNonEmpty(MarketName, Name, PlatformTitle(Platform) + " 设备");
+                string name = FirstNonEmpty(MarketName, Name, PlatformTitle(Platform) + " 设备");
+                return string.Equals(ConnType, "ADB 模拟器", StringComparison.Ordinal) ? name + "（模拟器 · " + Udid + "）" : name;
             }
         }
 

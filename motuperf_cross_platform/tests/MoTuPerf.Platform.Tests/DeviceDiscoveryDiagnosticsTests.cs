@@ -1,12 +1,67 @@
 using System;
 using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using CSharpIosPerfMonitor;
 using Xunit;
 
 namespace MoTuPerf.Platform.Tests
 {
+    public sealed class ConnectedEmulatorAliasFactAttribute : FactAttribute
+    {
+        public ConnectedEmulatorAliasFactAttribute()
+        {
+            if (Environment.GetEnvironmentVariable("MOTUPERF_TEST_EMULATOR_ALIAS") != "1")
+                Skip = "Requires explicitly selected connected emulator aliases.";
+        }
+    }
+
     public sealed class DeviceDiscoveryDiagnosticsTests
     {
+        [ConnectedEmulatorAliasFact]
+        public async Task ConnectedEmulatorAliasesAppearOnlyOnce()
+        {
+            var report = await new AndroidLookupService().DiscoverDevicesAsync(CancellationToken.None, includeDetails: false);
+            Assert.Contains(report.Devices, device => device.Udid == "emulator-5554");
+            Assert.DoesNotContain(report.Devices, device => device.Udid == "127.0.0.1:5555");
+        }
+
+        [Theory]
+        [InlineData("emulator-5554", "127.0.0.1:5555", true)]
+        [InlineData("emulator-5554", "localhost:5555", true)]
+        [InlineData("emulator-5554", "192.168.1.2:5555", false)]
+        [InlineData("emulator-5554", "127.0.0.1:5557", false)]
+        [InlineData("emulator-5555", "127.0.0.1:5556", false)]
+        public void EmulatorDuplicateCandidatesRequireMatchingLocalPort(string emulator, string endpoint, bool expected)
+        {
+            Assert.Equal(expected, AndroidLookupService.IsMatchingLocalEmulatorTransport(emulator, endpoint));
+        }
+
+        [Theory]
+        [InlineData("serial\nid123\n", "serial\nid123\n", true)]
+        [InlineData("serial\nid123\n", "serial\nid456\n", false)]
+        [InlineData("unknown\nid123\n", "unknown\nid123\n", false)]
+        [InlineData("\nid123\n", "\nid123\n", false)]
+        public void EmulatorDuplicateCandidatesRequireTwoValidMatchingIdentifiers(string a, string b, bool expected)
+        {
+            Assert.Equal(expected, AndroidLookupService.SameEmulatorIdentity(a, b));
+        }
+
+        [Fact]
+        public void AndroidEmulatorsAreSelectableAndNetworkDevicesAreNotMisclassified()
+        {
+            var report = AndroidLookupService.ParseDiscovery(new ProcessResult(0,
+                "List of devices attached\nemulator-5554 device product:sdk model:Pixel_8\n127.0.0.1:5555 device model:Phone\nserial123 device model:Phone\nemulator-5556 offline\n", ""));
+            Assert.Equal(3, report.Devices.Count);
+            Assert.Equal("ADB 模拟器", report.Devices[0].ConnType);
+            Assert.Contains("模拟器", report.Devices[0].PickerLabel);
+            Assert.Contains("emulator-5554", report.Devices[0].PickerLabel);
+            Assert.Equal("ADB", report.Devices[1].ConnType);
+            Assert.Equal("ADB", report.Devices[2].ConnType);
+            Assert.Contains("离线", report.Diagnostic);
+        }
+
         [Fact]
         public void AndroidMixedStatesRetainOnlineDevicesAndExplainBlockedDevices()
         {

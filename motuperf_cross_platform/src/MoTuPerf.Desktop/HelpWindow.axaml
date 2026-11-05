@@ -54,7 +54,7 @@
             <StackPanel Spacing="2">
               <TextBlock Text="连接与权限" Classes="helpTitle" />
               <TextBlock Classes="helpItemTitle" Text="1. Android" />
-              <TextBlock Classes="helpBody" TextWrapping="Wrap" Text="解锁设备，开启“USB 调试”，在设备上允许此电脑调试，并保持 USB 连接稳定。未授权、离线或未开启 USB 调试时，先处理设备提示再刷新。" />
+              <TextBlock Classes="helpBody" TextWrapping="Wrap" Text="真机需解锁并开启 USB 调试，允许此电脑调试；模拟器需先启动并开启 ADB 调试，再刷新设备列表。部分模拟器需要按其提供的地址执行 adb connect 后才能发现。模拟器的数据反映虚拟设备环境，与真机性能和温度不可直接比较；不支持的指标显示为空。" />
               <TextBlock Classes="helpItemTitle" Text="2. iOS" />
               <TextBlock Classes="helpBody" TextWrapping="Wrap" Text="解锁设备并点击“信任此电脑”；iOS 17 及以上还需要开启“开发者模式”。Windows 上如果检测不到 iOS 设备，请按提示安装或修复 Apple 设备驱动，完成后重新插拔并刷新；macOS 不使用 Windows 驱动。" />
               <TextBlock Classes="helpItemTitle" Text="3. 鸿蒙" />

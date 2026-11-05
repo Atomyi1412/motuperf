@@ -30,6 +30,7 @@ namespace CSharpIosPerfMonitor
             {
                 return new PlatformDeviceDiscovery { Diagnostic = DescribeDiscoveryException(ex) };
             }
+            await CollapseDuplicateEmulatorTransportsAsync(report.Devices, token);
             onBasicDevices?.Invoke(report);
             if (!includeDetails) return report;
             List<string> issues = new List<string>();
@@ -101,15 +102,63 @@ namespace CSharpIosPerfMonitor
                     Udid = serial,
                     Name = displayName,
                     MarketName = displayName,
-                    ConnType = "ADB",
+                    ConnType = IsAdbEmulatorSerial(serial) ? "ADB 模拟器" : "ADB",
                     Platform = "android",
                     Recommended = report.Devices.Count == 0
                 });
             }
             if (report.Devices.Count == 0 && issues.Count == 0)
-                issues.Add("未发现 Android 设备，请连接支持数据传输的 USB 线，开启 USB 调试并确认手机上的授权。");
+                issues.Add("未发现 Android 设备或模拟器。真机请连接 USB 并开启调试；模拟器请先启动并在其设置中开启 ADB 调试，然后刷新。部分模拟器需先通过 adb connect 连接其提供的地址。");
             report.Diagnostic = string.Join("\n", issues);
             return report;
+        }
+
+        internal static bool IsAdbEmulatorSerial(string serial)
+        {
+            return Regex.IsMatch(serial ?? "", @"^emulator-[0-9]+$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        }
+
+        internal static bool IsMatchingLocalEmulatorTransport(string emulator, string endpoint)
+        {
+            Match match = Regex.Match(emulator ?? "", @"^emulator-([0-9]+)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            Match local = Regex.Match(endpoint ?? "", @"^(?:127\.0\.0\.1|localhost):([0-9]+)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            return match.Success && local.Success && int.TryParse(match.Groups[1].Value, out int consolePort)
+                && int.TryParse(local.Groups[1].Value, out int adbPort) && consolePort >= 1 && consolePort < 65535
+                && consolePort % 2 == 0 && adbPort == consolePort + 1;
+        }
+
+        internal static bool SameEmulatorIdentity(string first, string second)
+        {
+            string[] a = Lines(first).Select(value => value.Trim()).Where(value => value.Length > 0).ToArray();
+            string[] b = Lines(second).Select(value => value.Trim()).Where(value => value.Length > 0).ToArray();
+            return a.Length == 2 && b.Length == 2
+                && a.All(value => !string.Equals(value, "unknown", StringComparison.OrdinalIgnoreCase) && !string.Equals(value, "null", StringComparison.OrdinalIgnoreCase))
+                && string.Equals(a[0], b[0], StringComparison.Ordinal) && string.Equals(a[1], b[1], StringComparison.Ordinal);
+        }
+
+        private static async Task CollapseDuplicateEmulatorTransportsAsync(List<DeviceInfo> devices, CancellationToken token)
+        {
+            foreach (DeviceInfo emulator in devices.Where(device => IsAdbEmulatorSerial(device.Udid)).ToArray())
+            {
+                foreach (DeviceInfo endpoint in devices.Where(device => IsMatchingLocalEmulatorTransport(emulator.Udid, device.Udid)).ToArray())
+                {
+                    try
+                    {
+                        string a = await ReadEmulatorIdentityAsync(emulator.Udid, token);
+                        string b = await ReadEmulatorIdentityAsync(endpoint.Udid, token);
+                        if (SameEmulatorIdentity(a, b)) devices.Remove(endpoint);
+                    }
+                    catch (OperationCanceledException) { throw; }
+                    catch { /* Keep both devices if their identity cannot be verified. */ }
+                }
+            }
+        }
+
+        private static async Task<string> ReadEmulatorIdentityAsync(string serial, CancellationToken token)
+        {
+            ProcessResult deviceSerial = await ProcessRunner.RunAsync(RuntimeTools.AdbExecutable, SerialArgs(serial, "shell getprop ro.serialno"), 4000, token);
+            ProcessResult androidId = await ProcessRunner.RunAsync(RuntimeTools.AdbExecutable, SerialArgs(serial, "shell settings get secure android_id"), 4000, token);
+            return deviceSerial.ExitCode == 0 && androidId.ExitCode == 0 ? deviceSerial.Stdout.Trim() + "\n" + androidId.Stdout.Trim() : "";
         }
 
         public async Task<bool?> ProbeOnlineAsync(string serial, CancellationToken token)

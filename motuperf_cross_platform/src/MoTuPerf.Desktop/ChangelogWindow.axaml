@@ -26,6 +26,13 @@
           <StackPanel Margin="22,10,18,12" Spacing="9">
           <Border Classes="helpSection">
             <StackPanel>
+              <TextBlock Text="v1.0.3" Classes="helpTitle" />
+              <TextBlock Text="2026-11-05" Classes="dialogHint" />
+              <TextBlock Classes="helpBody" TextWrapping="Wrap" Text="• 在设备列表中标识通过 ADB 连接的标准 Android 模拟器，并补充模拟器连接与指标说明。&#10;• 对端口对应且身份一致的本地模拟器连接去重，避免同一实例显示两次。" />
+            </StackPanel>
+          </Border>
+          <Border Classes="helpSection">
+            <StackPanel>
               <TextBlock Text="v1.0.2" Classes="helpTitle" />
               <TextBlock Text="2026-11-02" Classes="dialogHint" />
               <TextBlock Classes="helpBody" TextWrapping="Wrap" Text="• 修复 macOS 首次打开时未显示主题和指标语言选择的问题，并保留已有偏好。" />
@@ -36,13 +43,6 @@
               <TextBlock Text="v1.0.1" Classes="helpTitle" />
               <TextBlock Text="2026-10-30" Classes="dialogHint" />
               <TextBlock Classes="helpBody" TextWrapping="Wrap" Text="• 首次设置主题时同步预览主界面与设置窗口，取消时恢复原主题。" />
-            </StackPanel>
-          </Border>
-          <Border Classes="helpSection">
-            <StackPanel>
-              <TextBlock Text="v1.0.0" Classes="helpTitle" />
-              <TextBlock Text="2026-10-30" Classes="dialogHint" />
-              <TextBlock Classes="helpBody" TextWrapping="Wrap" Text="• 保持原有 Windows 安装和卸载界面，避免改变用户熟悉的安装流程。&#10;• 全新安装首次启动时可选择界面主题和指标名称语言，升级时保留已有设置。" />
             </StackPanel>
           </Border>
         </StackPanel>
