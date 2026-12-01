@@ -81,12 +81,15 @@ def parse_android_battery_temperature(text: str) -> float | None:
     return valid_temperature_c(int(match.group(1)) / 10.0)
 
 
-def parse_ios_battery_temperature(info: Mapping[str, object] | None) -> float | None:
-    if not info:
+def parse_ios_battery_temperature(info: object) -> float | None:
+    if not isinstance(info, Mapping):
+        return None
+    value = info.get("Temperature")
+    if isinstance(value, bool):
         return None
     try:
-        raw = float(info.get("Temperature"))
-    except (TypeError, ValueError):
+        raw = float(value)
+    except (TypeError, ValueError, OverflowError):
         return None
     if not math.isfinite(raw):
         return None

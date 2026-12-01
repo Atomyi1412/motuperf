@@ -6,6 +6,7 @@ import sys
 import threading
 import unittest
 from pathlib import Path
+from unittest.mock import AsyncMock, Mock
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -16,6 +17,40 @@ spec = importlib.util.spec_from_file_location("pid_perf_runner", RUNNER_PATH)
 runner = importlib.util.module_from_spec(spec)
 assert spec.loader is not None
 spec.loader.exec_module(runner)
+
+
+class IosBatteryTemperatureTests(unittest.IsolatedAsyncioTestCase):
+    async def test_reads_legacy_temperature_without_querying_pack(self) -> None:
+        diagnostics = Mock(get_battery=AsyncMock(return_value={"Temperature": 3289}), ioregistry=AsyncMock())
+
+        self.assertEqual(
+            await runner._read_ios_battery_temperature(diagnostics),
+            (32.89, "pymobiledevice3-diagnostics-ioregistry"),
+        )
+        diagnostics.ioregistry.assert_not_awaited()
+
+    async def test_reads_pack_temperature_when_legacy_reading_is_unavailable(self) -> None:
+        diagnostics = Mock(
+            get_battery=AsyncMock(),
+            ioregistry=AsyncMock(return_value={"BatteryData": {"Temperature": 3609}}),
+        )
+        for legacy in (None, {"Voltage": 4000}, {"Temperature": "nan"}):
+            with self.subTest(legacy=legacy):
+                diagnostics.get_battery.return_value = legacy
+                diagnostics.ioregistry.reset_mock()
+                self.assertEqual(
+                    await runner._read_ios_battery_temperature(diagnostics),
+                    (36.09, "pymobiledevice3-diagnostics-ioregistry-battery-pack"),
+                )
+                diagnostics.ioregistry.assert_awaited_once_with(ioclass="AppleSmartBatteryPack")
+
+    async def test_missing_or_malformed_pack_does_not_create_a_temperature(self) -> None:
+        diagnostics = Mock(get_battery=AsyncMock(return_value={}), ioregistry=AsyncMock())
+        for pack in (None, [], {"BatteryData": b""}, {"BatteryData": {}},
+                     {"BatteryData": {"Temperature": False}}, {"BatteryData": {"Temperature": 13000}}):
+            with self.subTest(pack=pack):
+                diagnostics.ioregistry.return_value = pack
+                self.assertEqual(await runner._read_ios_battery_temperature(diagnostics), (None, ""))
 
 
 class IosPerfRunnerTests(unittest.TestCase):

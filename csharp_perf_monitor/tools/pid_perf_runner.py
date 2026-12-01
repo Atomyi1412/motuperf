@@ -7,7 +7,9 @@ import sys
 import threading
 import time
 import uuid
+from collections.abc import Mapping
 from copy import deepcopy
+from typing import TYPE_CHECKING
 
 from display_metrics import (
     BIG_JANK_FRAME_TIME_MS,
@@ -29,6 +31,10 @@ from temperature_metrics import (
     parse_ios_thermal_state,
 )
 from ios_target_rebinding import find_application_rebind_candidate, is_webkit_process
+
+if TYPE_CHECKING:
+    from pymobiledevice3.services.diagnostics import DiagnosticsService
+
 NANO_SECOND = 1e9
 ORDERED_FPS_FALLBACK_SECONDS = 4.0
 TARGET_PROCESS_TIMEOUT_SECONDS = 8.0
@@ -87,6 +93,20 @@ def emit(kind, payload):
     sys.stdout.flush()
 
 
+async def _read_ios_battery_temperature(diagnostics: "DiagnosticsService") -> tuple[float | None, str]:
+    temperature = parse_ios_battery_temperature(await diagnostics.get_battery())
+    if temperature is not None:
+        return temperature, "pymobiledevice3-diagnostics-ioregistry"
+
+    # Newer iOS versions can expose the live reading on the battery pack only.
+    pack = await diagnostics.ioregistry(ioclass="AppleSmartBatteryPack")
+    battery_data = pack.get("BatteryData") if isinstance(pack, Mapping) else None
+    temperature = parse_ios_battery_temperature(battery_data)
+    if temperature is not None:
+        return temperature, "pymobiledevice3-diagnostics-ioregistry-battery-pack"
+    return None, ""
+
+
 async def _ios_temperature_session(udid, interval_seconds, stop_event):
     from pymobiledevice3.lockdown import create_using_usbmux
     from pymobiledevice3.services.diagnostics import DiagnosticsService
@@ -95,8 +115,7 @@ async def _ios_temperature_session(udid, interval_seconds, stop_event):
     try:
         async with DiagnosticsService(lockdown=lockdown) as diagnostics:
             while not stop_event.is_set():
-                info = await diagnostics.get_battery()
-                temperature = parse_ios_battery_temperature(info)
+                temperature, source = await _read_ios_battery_temperature(diagnostics)
                 if temperature is not None:
                     emit(
                         "temperature",
@@ -104,7 +123,7 @@ async def _ios_temperature_session(udid, interval_seconds, stop_event):
                             "platform": "ios",
                             "values": {"Battery": temperature},
                             "unit": "C",
-                            "source": "pymobiledevice3-diagnostics-ioregistry",
+                            "source": source,
                             "scope": "device",
                             "sensor_policy": "battery_ioregistry",
                         },
