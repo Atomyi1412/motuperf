@@ -17,9 +17,20 @@ PUBLISH_DIR="$ROOT_DIR/artifacts/publish/osx-arm64"
 PYTHON_RUNTIME_DIR="$RESOURCES_DIR/runtime/python"
 ADB_RUNTIME_DIR="$RESOURCES_DIR/runtime/android"
 
-if [[ "$(uname -s)" != "Darwin" || "$(uname -m)" != "arm64" ]]; then
-  echo "MoTuPerf 首个 macOS 版本只能在 Apple Silicon Mac 上构建。" >&2
+HOST_ARCH="$(uname -m)"
+
+if [[ "$(uname -s)" != "Darwin" ]]; then
+  echo "MoTuPerf macOS 安装包只能在 macOS 上构建。" >&2
   exit 2
+fi
+
+if [[ "$HOST_ARCH" != "arm64" && "${ALLOW_MACOS_X64_CROSS_BUILD:-0}" != "1" ]]; then
+  echo "当前主机的 CPU 架构是 $HOST_ARCH；请在 Apple Silicon Mac 上构建，或在 CI 中启用 osx-arm64 交叉构建。" >&2
+  exit 2
+fi
+
+if [[ "$HOST_ARCH" != "arm64" ]]; then
+  echo "正在使用 $HOST_ARCH macOS 构建机交叉生成 osx-arm64 安装包。" >&2
 fi
 
 command -v dotnet >/dev/null || { echo "缺少 .NET 8 SDK。" >&2; exit 3; }

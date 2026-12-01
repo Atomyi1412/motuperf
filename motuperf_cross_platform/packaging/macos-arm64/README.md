@@ -1,10 +1,10 @@
 # MoTuPerf macOS Apple Silicon 内测构建
 
-首期只支持 Apple Silicon (`osx-arm64`)，不生成 Intel (`osx-x64`) 包。
+首期只支持 Apple Silicon (`osx-arm64`)，不生成 Intel (`osx-x64`) 包。CI 可在 Intel macOS 构建机上交叉生成 `osx-arm64` 包。
 
 ## 构建前置
 
-- M1/M2/M3/M4 Mac，macOS 12 或更高版本。
+- 本地构建推荐 M1/M2/M3/M4 Mac，macOS 12 或更高版本。
 - .NET 8 SDK。
 - arm64 Python 3。
 - Android platform-tools (`adb`)。
@@ -39,3 +39,5 @@ chmod +x packaging/macos-arm64/*.sh
 当前脚本下载固定版本、校验 SHA-256 的可重定位 Python 运行时，并进行 ad-hoc 签名。Developer ID 签名与 Apple 公证尚未配置，不能把构建成功当作已通过 Gatekeeper 验证。
 
 Windows 交叉发布和目录检查不能替代 M 系列 Mac 上的应用启动、USB 设备、采集、截图、现场文件和 CSV 验收。
+
+GitHub Actions 使用 `macos-15-intel` 运行器交叉打包 `osx-arm64`，用于规避当前账户不可用的 Apple Silicon 托管运行器配置；产物仍需在 M 系列 Mac 上做实际启动和设备验收。

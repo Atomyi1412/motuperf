@@ -4,6 +4,12 @@ on:
   push:
     tags:
       - 'v[0-9]+.[0-9]+.[0-9]+'
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Existing release tag to rebuild and publish, for example v1.0.4'
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -21,8 +27,11 @@ jobs:
       - uses: actions/checkout@v4
       - id: version
         shell: pwsh
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
         run: |
-          $tag = "${{ github.ref_name }}"
+          $tag = $env:RELEASE_TAG.Trim()
+          if ($tag -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw "Invalid release tag: $tag" }
           $version = $tag.TrimStart('v')
           [xml]$project = Get-Content motuperf_cross_platform/src/MoTuPerf.Desktop/MoTuPerf.Desktop.csproj
           $projectVersion = @($project.Project.PropertyGroup | ForEach-Object { if ($_.Version) { [string]$_.Version } } | Where-Object { $_ }) | Select-Object -First 1
@@ -73,7 +82,7 @@ jobs:
 
   macos:
     needs: validate
-    runs-on: macos-14
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -85,6 +94,7 @@ jobs:
         env:
           MOTUPERF_VERSION: ${{ needs.validate.outputs.version }}
           CREATE_DMG: '1'
+          ALLOW_MACOS_X64_CROSS_BUILD: '1'
         run: bash motuperf_cross_platform/packaging/macos-arm64/build-app.sh
       - uses: actions/upload-artifact@v4
         with:
@@ -110,10 +120,18 @@ jobs:
       - name: Generate update manifest
         shell: pwsh
         run: powershell -ExecutionPolicy Bypass -File scripts/generate-update-manifest.ps1 -Version "${{ needs.validate.outputs.version }}" -AssetsDirectory release-assets -OutputPath release-assets/latest.json -ReleaseNotesPath release-notes.md
-      - name: Create GitHub Release
+      - name: Create or update GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
         shell: pwsh
         run: |
+          $tag = $env:RELEASE_TAG.Trim()
           $assets = (Get-ChildItem -LiteralPath release-assets -File).FullName
-          gh release create "${{ github.ref_name }}" $assets --verify-tag --title "MoTuPerf ${{ github.ref_name }}" --notes-file release-notes.md
+          gh release view $tag --json tagName *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag $assets --clobber
+            gh release edit $tag --title "MoTuPerf $tag" --notes-file release-notes.md --draft=false --prerelease=false
+          } else {
+            gh release create $tag $assets --verify-tag --title "MoTuPerf $tag" --notes-file release-notes.md
+          }
