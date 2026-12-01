@@ -40,4 +40,4 @@ chmod +x packaging/macos-arm64/*.sh
 
 Windows 交叉发布和目录检查不能替代 M 系列 Mac 上的应用启动、USB 设备、采集、截图、现场文件和 CSV 验收。
 
-GitHub Actions 使用 `macos-15-intel` 运行器交叉安装 ARM64 Python 依赖并打包 `osx-arm64`，用于规避当前账户不可用的 Apple Silicon 托管运行器配置。Intel 构建机不执行目标 Python，而是递归检查包内每个 Mach-O 文件都支持 `arm64`；产物仍需在 M 系列 Mac 上做运行时导入、实际启动和设备验收。
+GitHub Actions 使用 `macos-15-intel` 运行器按目标 arm64 平台安装纯 Python、universal2 和 arm64 wheel，并打包 `osx-arm64`，用于规避当前账户不可用的 Apple Silicon 托管运行器配置。Intel 构建机不执行目标 Python，而是递归检查包内每个 Mach-O 文件都支持 `arm64`；产物仍需在 M 系列 Mac 上做运行时导入、实际启动和设备验收。

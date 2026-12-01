@@ -94,10 +94,19 @@ if [[ "$CROSS_BUILD" == "1" ]]; then
   HOST_PYTHON="$(command -v python3)"
   "$HOST_PYTHON" -c 'import sys; raise SystemExit(0 if sys.version_info[:2] == (3, 11) else 1)' \
     || { echo "交叉构建需要 Python 3.11。" >&2; exit 3; }
-  # Install from the Intel host so pure-Python sdists such as PyExecJS remain
-  # available. Every resulting Mach-O file is checked for arm64 below.
+  WHEELHOUSE="$OUTPUT_ROOT/python-wheelhouse"
+  rm -rf "$WHEELHOUSE"
+  mkdir -p "$WHEELHOUSE"
+  # These two pure-Python dependencies are sdists without published wheels.
+  # Build them once locally so the target-platform resolver stays wheel-only.
+  for source_distribution in 'PyExecJS==1.5.1' 'hexdump==3.3'; do
+    "$HOST_PYTHON" -m pip wheel \
+      --disable-pip-version-check --no-deps --wheel-dir "$WHEELHOUSE" "$source_distribution"
+  done
   "$HOST_PYTHON" -m pip install \
     --disable-pip-version-check --no-compile --upgrade --target "$TARGET_SITE_PACKAGES" \
+    --platform macosx_11_0_arm64 --implementation cp --python-version 3.11 --abi cp311 \
+    --only-binary=:all: --find-links "$WHEELHOUSE" \
     -r "$SCRIPT_DIR/requirements-metrics-macos.txt"
   "$HOST_PYTHON" -m pip list --path "$TARGET_SITE_PACKAGES" --format=freeze \
     > "$RESOURCES_DIR/tools/requirements-metrics-macos-lock.txt"
