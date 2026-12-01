@@ -33,6 +33,11 @@ if [[ "$HOST_ARCH" != "arm64" ]]; then
   echo "正在使用 $HOST_ARCH macOS 构建机交叉生成 osx-arm64 安装包。" >&2
 fi
 
+CROSS_BUILD="${MOTUPERF_CROSS_BUILD:-0}"
+if [[ "$HOST_ARCH" != "arm64" ]]; then
+  CROSS_BUILD=1
+fi
+
 command -v dotnet >/dev/null || { echo "缺少 .NET 8 SDK。" >&2; exit 3; }
 command -v adb >/dev/null || { echo "缺少 Android platform-tools (adb)。" >&2; exit 3; }
 
@@ -81,11 +86,28 @@ curl --fail --location --retry 3 --output "$PYTHON_DOWNLOAD" "$PYTHON_URL"
 echo "$PYTHON_SHA256  $PYTHON_DOWNLOAD" | shasum -a 256 -c -
 tar -xzf "$PYTHON_DOWNLOAD" --strip-components=1 -C "$PYTHON_RUNTIME_DIR"
 rm -f "$PYTHON_DOWNLOAD"
-"$PYTHON_RUNTIME_DIR/bin/python3" -m ensurepip --upgrade >/dev/null 2>&1 || true
-"$PYTHON_RUNTIME_DIR/bin/python3" -m pip install --upgrade pip
-"$PYTHON_RUNTIME_DIR/bin/python3" -m pip install -r "$SCRIPT_DIR/requirements-metrics-macos.txt"
-"$PYTHON_RUNTIME_DIR/bin/python3" -m pip check
-"$PYTHON_RUNTIME_DIR/bin/python3" -m pip freeze > "$RESOURCES_DIR/tools/requirements-metrics-macos-lock.txt"
+TARGET_SITE_PACKAGES="$PYTHON_RUNTIME_DIR/lib/python3.11/site-packages"
+mkdir -p "$TARGET_SITE_PACKAGES"
+
+if [[ "$CROSS_BUILD" == "1" ]]; then
+  command -v python3 >/dev/null || { echo "交叉构建需要 x64 主机 Python 3.11。" >&2; exit 3; }
+  HOST_PYTHON="$(command -v python3)"
+  "$HOST_PYTHON" -c 'import sys; raise SystemExit(0 if sys.version_info[:2] == (3, 11) else 1)' \
+    || { echo "交叉构建需要 Python 3.11。" >&2; exit 3; }
+  # Install from the Intel host so pure-Python sdists such as PyExecJS remain
+  # available. Every resulting Mach-O file is checked for arm64 below.
+  "$HOST_PYTHON" -m pip install \
+    --disable-pip-version-check --no-compile --upgrade --target "$TARGET_SITE_PACKAGES" \
+    -r "$SCRIPT_DIR/requirements-metrics-macos.txt"
+  "$HOST_PYTHON" -m pip list --path "$TARGET_SITE_PACKAGES" --format=freeze \
+    > "$RESOURCES_DIR/tools/requirements-metrics-macos-lock.txt"
+else
+  "$PYTHON_RUNTIME_DIR/bin/python3" -m ensurepip --upgrade >/dev/null 2>&1 || true
+  "$PYTHON_RUNTIME_DIR/bin/python3" -m pip install --upgrade pip
+  "$PYTHON_RUNTIME_DIR/bin/python3" -m pip install -r "$SCRIPT_DIR/requirements-metrics-macos.txt"
+  "$PYTHON_RUNTIME_DIR/bin/python3" -m pip check
+  "$PYTHON_RUNTIME_DIR/bin/python3" -m pip freeze > "$RESOURCES_DIR/tools/requirements-metrics-macos-lock.txt"
+fi
 
 # Some Python distributions expose console entry points with a Windows
 # suffix even when the package itself is otherwise portable. They are not
@@ -108,7 +130,7 @@ cat > "$RESOURCES_DIR/motuperf-package.json" <<JSON
 }
 JSON
 
-bash "$SCRIPT_DIR/verify-app.sh" "$APP_DIR"
+MOTUPERF_CROSS_BUILD="$CROSS_BUILD" bash "$SCRIPT_DIR/verify-app.sh" "$APP_DIR"
 
 # Ad-hoc signing is only for internal acceptance. Public distribution requires
 # Developer ID signing and Apple notarization of every nested executable.

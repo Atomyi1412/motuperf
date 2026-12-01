@@ -88,13 +88,22 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.x
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
       - name: Install Android platform-tools
-        run: brew install --cask android-platform-tools
+        run: |
+          curl --fail --location --retry 3 \
+            --output "$RUNNER_TEMP/platform-tools-darwin.zip" \
+            https://dl.google.com/android/repository/platform-tools-latest-darwin.zip
+          unzip -q "$RUNNER_TEMP/platform-tools-darwin.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/platform-tools" >> "$GITHUB_PATH"
       - name: Build macOS arm64 DMG
         env:
           MOTUPERF_VERSION: ${{ needs.validate.outputs.version }}
           CREATE_DMG: '1'
           ALLOW_MACOS_X64_CROSS_BUILD: '1'
+          MOTUPERF_CROSS_BUILD: '1'
         run: bash motuperf_cross_platform/packaging/macos-arm64/build-app.sh
       - uses: actions/upload-artifact@v4
         with:
