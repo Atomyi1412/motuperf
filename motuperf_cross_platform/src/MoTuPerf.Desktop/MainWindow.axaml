@@ -109,7 +109,8 @@
           <Button Classes="toolbarButton" Click="ShowChangelog" ToolTip.Tip="查看更新日志"><StackPanel Orientation="Horizontal" Spacing="10"><PathIcon Data="{StaticResource IconHistory}" Classes="toolbarIcon" /><TextBlock Text="更新日志" Classes="toolbarText" /></StackPanel></Button>
         </StackPanel>
         <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
-          <Button Classes="captureToolbarButton" Click="ToggleCapture" IsEnabled="{Binding CanToggleCapture}">
+          <Button x:Name="CaptureButton" Classes="captureToolbarButton" Click="ToggleCapture"
+                  Focusable="False" IsEnabled="{Binding CanToggleCapture}">
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10">
               <Grid Width="18" Height="24">
                 <TextBlock Text="&#x25B6;" Classes="captureStartIcon" IsVisible="{Binding !IsCapturing}" />

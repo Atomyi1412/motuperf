@@ -114,6 +114,9 @@ namespace MoTuPerf.Desktop.Tests
                 Assert.Equal("8", Attribute(element, "ColumnSpacing"));
                 Assert.Equal("6", Attribute(element, "RowSpacing"));
             });
+            XElement captureButton = Named(main, "CaptureButton");
+            Assert.Equal("captureToolbarButton", Attribute(captureButton, "Classes"));
+            Assert.Equal("False", Attribute(captureButton, "Focusable"));
             Assert.Equal("captureButtonText", Attribute(main.Descendants(Avalonia + "TextBlock").Single(element => Attribute(element, "Text") == "{Binding CaptureLabel}"), "Classes"));
             AssertStyle(app, "TextBlock.captureStartIcon", "Foreground", "{DynamicResource Theme.Accent}");
             AssertStyle(app, "TextBlock.captureButtonText", "Foreground", "{DynamicResource Theme.TextPrimary}");
