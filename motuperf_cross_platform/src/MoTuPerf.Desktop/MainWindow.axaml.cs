@@ -607,7 +607,7 @@ namespace MoTuPerf.Desktop
                 IStorageFile file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
                 {
                     Title = "保存 MoTuPerf 现场文件",
-                    SuggestedFileName = "motuperf-session-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".motuperf",
+                    SuggestedFileName = viewModel.SuggestedSessionFileName(DateTime.Now),
                     DefaultExtension = "motuperf",
                     FileTypeChoices = new[] { new FilePickerFileType("MoTuPerf 现场文件") { Patterns = new[] { "*.motuperf" } } }
                 });

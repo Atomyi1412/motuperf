@@ -4,6 +4,7 @@ import sys
 import threading
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -701,6 +702,67 @@ RequestedLayerState{9c968ad SurfaceView[com.example.game/.MainActivity](BLAST)#1
             ),
             owners,
         )
+
+    def test_android_14_layer_dump_keeps_each_block_owner_separate(self) -> None:
+        surface = "SurfaceView[com.example.game/demo.MainActivity](BLAST)#1479"
+        window = "com.example.game/demo.MainActivity#1474"
+        foreign = "ActivityRecord{com.example.game/demo.MainActivity}#1473"
+        output = f"""
+  - Output Layer 0xb4000072({surface})
++ Layer ({foreign}  screenFlags = 0  privateLayer = 0) uid=1000
+      activeBuffer=[0x0], metadata={{ownerPID:8850, ownerUID:10167}}
++ Layer ({surface}  screenFlags = 0  privateLayer = 0) uid=10167
+      parent=SurfaceView[com.example.game/demo.MainActivity]#1478  screenFlags = 0  privateLayer = 0
+      activeBuffer=[1080x2400], metadata={{9:4bytes, dequeueTime:3019444202075}}
++ Layer ({window}  screenFlags = 0  privateLayer = 0) uid=10167
+      activeBuffer=[1080x2400], metadata={{9:4bytes, ownerUID:10167, ownerPID:8850}}
+"""
+
+        owners = runner.parse_surface_layer_owners(output)
+        self.assertEqual(
+            owners,
+            [
+                runner.SurfaceLayerOwner(foreign, 0, 1000),
+                runner.SurfaceLayerOwner(surface, 0, 10167),
+                runner.SurfaceLayerOwner(window, 8850, 10167),
+            ],
+        )
+        candidates = runner.ranked_owned_surface_layers(
+            owners, "com.example.game", target_pid=8850, target_uid=10167,
+        )
+        self.assertEqual([surface, window], [owner.name for owner in candidates])
+
+    def test_android_14_layer_uid_allows_ordered_frame_metrics(self) -> None:
+        layer = "SurfaceView[com.example.game/demo.MainActivity](BLAST)#1479"
+        source = f"+ Layer ({layer}  screenFlags = 0  privateLayer = 0) uid=10167\n"
+        first = 1_000_000_000
+        step = 33_333_334
+        polls = iter((range(1), range(31)))
+
+        def fake_adb(_serial, args, **_kwargs):
+            if args[-1] == "--layers":
+                return type("Result", (), {"returncode": 0, "stdout": source})()
+            self.assertIn("--latency", args)
+            self.assertIn(layer, args[-1])
+            rows = "".join(f"1 {first + index * step} 2\n" for index in next(polls))
+            return type("Result", (), {"returncode": 0, "stdout": "16666667\n" + rows})()
+
+        with patch.object(runner, "adb", fake_adb):
+            tracker = runner.LayerLatencyTracker()
+            runner.read_surface_flinger_layer_latency_samples(
+                "serial", "com.example.game", tracker, target_pid=8850, target_uid=10167,
+            )
+            samples, available = runner.read_surface_flinger_layer_latency_samples(
+                "serial", "com.example.game", tracker,
+            )
+
+        self.assertTrue(available)
+        self.assertEqual(len(samples), 1)
+        payload = runner.frame_sample_payload(samples[0], "adb-surfaceflinger-layer-latency", "surface", "ordered-layer-present")
+        self.assertTrue(payload["target_verified"])
+        self.assertAlmostEqual(payload["frame_time_max_ms"], 33.333334)
+        self.assertEqual(payload["jank"], 0)
+        self.assertEqual(payload["big_jank"], 0)
 
     def test_android_10_appbrand_activity_parser_maps_ui_component_to_exact_process(self) -> None:
         output = """

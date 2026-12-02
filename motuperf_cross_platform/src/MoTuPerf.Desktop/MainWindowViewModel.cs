@@ -55,6 +55,7 @@ namespace MoTuPerf.Desktop
         private string _skippedUpdateVersion;
         private CancellationTokenSource _captureCancellation;
         private DateTime _sessionStartedAt;
+        private DeviceSelection _sessionTarget;
         private bool _selectionNeedsRefresh;
         private readonly Dictionary<string, DataMetricTileViewModel> _liveDataTiles = new Dictionary<string, DataMetricTileViewModel>(StringComparer.Ordinal);
         private readonly Dictionary<string, DataMetricTileViewModel> _selectedDataTiles = new Dictionary<string, DataMetricTileViewModel>(StringComparer.Ordinal);
@@ -121,7 +122,7 @@ namespace MoTuPerf.Desktop
 
         public event PropertyChangedEventHandler PropertyChanged;
         public event Action<string> CaptureStoppedUnexpectedly;
-        public string Version { get { return "v1.0.5"; } }
+        public string Version { get { return "v1.0.6"; } }
         public IReadOnlyList<AppThemeDefinition> ThemeOptions { get { return AppThemeManager.Themes; } }
         public string CurrentThemeName { get { return AppThemeManager.Current.DisplayName; } }
         public string CurrentThemePreviewColor { get { return AppThemeManager.Current.PreviewColor; } }
@@ -704,6 +705,7 @@ namespace MoTuPerf.Desktop
             FollowLatest = true;
             ShowLiveDataTab();
             _sessionStartedAt = DateTime.Now;
+            _sessionTarget = _selection;
             AppInfo app = _selection.App;
             DeviceInfo device = _selection.Device;
             CaptureConfig config = new CaptureConfig
@@ -1313,8 +1315,25 @@ namespace MoTuPerf.Desktop
         {
             text.Append(label).Append('：').Append(string.IsNullOrWhiteSpace(value) ? "-" : value.Trim()).Append('\n');
         }
+        internal string SuggestedSessionFileName(DateTime savedAt)
+        {
+            string suffix = "-" + savedAt.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + ".motuperf";
+            DeviceInfo device = _sessionTarget?.Device;
+            foreach (string value in new[] { device?.MarketName, device?.Name })
+            {
+                if (string.IsNullOrWhiteSpace(value)) continue;
+                string model = new string(value.Trim().Select(ch =>
+                    char.IsControl(ch) || ".<>:\"/\\|?*".Contains(ch) ? '-' : ch).ToArray()).Trim(' ', '-');
+                if (model.Length > 80)
+                    model = model.Substring(0, char.IsHighSurrogate(model[79]) ? 79 : 80).TrimEnd(' ', '-');
+                if (model.Length > 0) return model + suffix;
+            }
+            return "未知设备" + suffix;
+        }
+
         public SessionDocument BuildSessionDocument()
         {
+            DeviceSelection target = _sessionTarget ?? _selection;
             SessionDocument document = new SessionDocument
             {
                 Format = "motuperf-session",
@@ -1322,10 +1341,10 @@ namespace MoTuPerf.Desktop
                 AppVersion = Version.TrimStart('v'),
                 SavedAt = DateTime.Now,
                 StartedAt = _sessionStartedAt == default && _sampleBuffer.Count > 0 ? _sampleBuffer[0].Timestamp : _sessionStartedAt,
-                Device = _selection?.Device,
-                App = _selection?.App,
-                Process = _selection?.Process,
-                SelectedBundleId = _selection?.App?.BundleId ?? _selection?.Process?.BundleId ?? "",
+                Device = target?.Device,
+                App = target?.App,
+                Process = target?.Process,
+                SelectedBundleId = target?.App?.BundleId ?? target?.Process?.BundleId ?? "",
                 SelectedTime = SelectedTime,
                 FollowLatest = FollowLatest,
                 ViewStartTime = 0,
@@ -1396,9 +1415,10 @@ namespace MoTuPerf.Desktop
                 }
                 Screenshots = _screenshotItems.ToArray();
             }
+            _sessionTarget = new DeviceSelection(document.Device, document.App, document.Process);
             _selection = document.Device == null || !ProcessTargetMatcher.IsValidTarget(document.Process)
                 ? null
-                : new DeviceSelection(document.Device, document.App, document.Process);
+                : _sessionTarget;
             _selectionNeedsRefresh = true;
             UpdateThermalMetricPresentation();
             _sessionStartedAt = document.StartedAt;

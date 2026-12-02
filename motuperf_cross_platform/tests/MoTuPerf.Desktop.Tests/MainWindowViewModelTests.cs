@@ -9,6 +9,29 @@ namespace MoTuPerf.Desktop.Tests
     [Collection("Global language state")]
     public sealed class MainWindowViewModelTests
     {
+        [Theory]
+        [InlineData("红米 K40", "M2012K11C", "红米 K40")]
+        [InlineData("iPad/mini:6", "iPad", "iPad-mini-6")]
+        [InlineData("?", "M2012K11C", "M2012K11C")]
+        [InlineData(null, null, "未知设备")]
+        public void SuggestedSessionFileNameUsesImportedDeviceAfterSelectionChanges(
+            string marketName, string name, string expectedModel)
+        {
+            using var viewModel = new MainWindowViewModel();
+            var device = new DeviceInfo { MarketName = marketName, Name = name };
+            viewModel.ApplySessionDocument(new SessionDocument
+            {
+                Device = device,
+                Samples = new List<PerfSample> { new PerfSample { ElapsedSec = 1 } }
+            });
+            viewModel.ApplySelection(new DeviceSelection(new DeviceInfo { Name = "Different device" }, null,
+                new ProcessInfo { Pid = 42 }));
+
+            Assert.Equal(expectedModel + "-20261202-144906.motuperf",
+                viewModel.SuggestedSessionFileName(new System.DateTime(2026, 12, 2, 14, 49, 6)));
+            Assert.Same(device, viewModel.BuildSessionDocument().Device);
+        }
+
         [Fact]
         public void NewWorkstationHasRealMetricRowsAndNoSelection()
         {

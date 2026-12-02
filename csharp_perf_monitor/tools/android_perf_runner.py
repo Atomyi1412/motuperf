@@ -1675,10 +1675,44 @@ def surface_layer_sequence_id(name: str) -> int | None:
     return int(matches[-1].group("id"))
 
 
+def parse_layer_block_owners(lines: Iterable[str]) -> Iterable[SurfaceLayerOwner]:
+    header = re.compile(
+        r"^\s*\+ Layer \((?P<name>.+?#\d+)\s+screenFlags\s*=\s*\d+"
+        r"\s+privateLayer\s*=\s*\d+\)\s+uid=(?P<uid>\d+)\s*$"
+    )
+    owner: SurfaceLayerOwner | None = None
+    for line in lines:
+        if line.lstrip().startswith("+ Layer ("):
+            if owner is not None:
+                yield owner
+            match = header.match(line)
+            owner = (
+                SurfaceLayerOwner(match["name"], 0, int(match["uid"]))
+                if match is not None and int(match["uid"]) > 0
+                else None
+            )
+        elif line and not line[0].isspace():
+            if owner is not None:
+                yield owner
+            owner = None
+        elif owner is not None and "activeBuffer=" in line:
+            metadata = re.search(r"\bmetadata=\{([^}]*)\}", line)
+            if metadata is None:
+                continue
+            fields = metadata[1]
+            pid = re.search(r"(?:^|,\s*)ownerPID:\s*(\d+)(?=\s*(?:,|$))", fields)
+            uid = re.search(r"(?:^|,\s*)ownerUID:\s*(\d+)(?=\s*(?:,|$))", fields)
+            if pid is not None and uid is not None and int(uid[1]) == owner.uid:
+                owner = SurfaceLayerOwner(owner.name, int(pid[1]), owner.uid)
+    if owner is not None:
+        yield owner
+
+
 def parse_surface_layer_owners(stdout: str) -> list[SurfaceLayerOwner]:
+    lines = (stdout or "").splitlines()
     owners: list[SurfaceLayerOwner] = []
     seen: set[tuple[str, int, int]] = set()
-    for raw in (stdout or "").splitlines():
+    for raw in lines:
         match = re.match(
             r"^(?P<name>.*?)\s+(?:parent=\d+\s+)?pid=(?P<pid>\d+)\s+uid=(?P<uid>\d+)\s*$",
             raw.rstrip(),
@@ -1701,11 +1735,18 @@ def parse_surface_layer_owners(stdout: str) -> list[SurfaceLayerOwner]:
         seen.add(key)
         owners.append(SurfaceLayerOwner(name, pid, uid))
 
+    # Android 14 builds can expose ownership in per-layer blocks.
+    named = {owner.name for owner in owners}
+    for owner in parse_layer_block_owners(lines):
+        if owner.name not in named:
+            owners.append(owner)
+            named.add(owner.name)
+
     # Android 10-era SurfaceFlinger dumps do not expose the modern tree rows
     # with pid/uid. Their compositionengine blocks still carry the owning
     # application id, which is sufficient to verify native-app surfaces by UID.
     legacy_name = ""
-    for raw in (stdout or "").splitlines():
+    for raw in lines:
         layer_match = re.match(
             r"^\s*\*\s+compositionengine::Layer\b.*\((?P<name>.*)\)\s*$",
             raw.rstrip(),
