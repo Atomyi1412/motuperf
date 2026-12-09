@@ -494,7 +494,7 @@ namespace MoTuPerf.Desktop.Tests
             Assert.Equal("mainWindowFrame", Attribute(frame, "Classes"));
 
             XElement layout = frame.Elements(Avalonia + "Grid").Single();
-            Assert.Equal("40,64,*", Attribute(layout, "RowDefinitions"));
+            Assert.Equal("40,64,Auto,*", Attribute(layout, "RowDefinitions"));
             Assert.Equal("{DynamicResource Theme.WindowBackground}", Attribute(layout, "Background"));
             Assert.Equal("BorderOnly", Attribute(main.Root, "WindowDecorations"));
             Assert.Equal("True", Attribute(main.Root, "ExtendClientAreaToDecorationsHint"));
@@ -774,7 +774,7 @@ namespace MoTuPerf.Desktop.Tests
             XElement overlay = Named(main, "SessionLoadingOverlay");
 
             Assert.Equal("0", Attribute(overlay, "Grid.Row"));
-            Assert.Equal("3", Attribute(overlay, "Grid.RowSpan"));
+            Assert.Equal("4", Attribute(overlay, "Grid.RowSpan"));
             Assert.Equal("{Binding IsFileOperationInProgress}", Attribute(overlay, "IsVisible"));
             Assert.Equal("True", Attribute(overlay, "IsHitTestVisible"));
             Assert.Equal("100", Attribute(overlay, "ZIndex"));

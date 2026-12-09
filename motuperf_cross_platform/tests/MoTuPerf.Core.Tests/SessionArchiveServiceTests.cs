@@ -9,6 +9,35 @@ namespace MoTuPerf.Core.Tests
     public sealed class SessionArchiveServiceTests
     {
         [Fact]
+        public void ReconnectRecordsAndSampleSegmentsSurviveArchiveAndRejectInvalidTimes()
+        {
+            string root = Directory.CreateTempSubdirectory("motuperf-reconnect-").FullName;
+            try
+            {
+                var document = new SessionDocument { Format = "motuperf-session", Version = 5 };
+                document.Samples.Add(new PerfSample { ElapsedSec = 1, CaptureSegmentId = 1 });
+                document.Samples.Add(new PerfSample { ElapsedSec = 20, CaptureSegmentId = 2 });
+                document.CaptureInterruptions.Add(new CaptureInterruption
+                {
+                    InterruptedAt = new DateTime(2026, 12, 9, 10, 0, 0), InterruptedElapsedSec = 2,
+                    ResumedAt = new DateTime(2026, 12, 9, 10, 0, 17), ResumedElapsedSec = 19,
+                    PreviousPid = 42, ResumedPid = 43, Reason = "device_disconnected"
+                });
+                string path = Path.Combine(root, "reconnect.motuperf");
+                SessionArchiveService.Save(path, document);
+                var loaded = SessionArchiveService.Load(path, Path.Combine(root, "loaded"));
+                Assert.Equal(2, loaded.Samples[1].CaptureSegmentId);
+                var interruption = Assert.Single(loaded.CaptureInterruptions);
+                Assert.Equal(19, interruption.ResumedElapsedSec);
+                Assert.Equal(43, interruption.ResumedPid);
+                interruption.ResumedElapsedSec = 1;
+                Assert.Throws<InvalidDataException>(() => SessionArchiveService.Save(path, loaded));
+                Assert.Equal(19, SessionArchiveService.Load(path, Path.Combine(root, "again")).CaptureInterruptions[0].ResumedElapsedSec);
+            }
+            finally { Directory.Delete(root, true); }
+        }
+
+        [Fact]
         public void OptionalRawFramesRoundTripAndInvalidFramesCannotReplaceSavedArchive()
         {
             string root = Directory.CreateTempSubdirectory("motuperf-raw-frames-").FullName;

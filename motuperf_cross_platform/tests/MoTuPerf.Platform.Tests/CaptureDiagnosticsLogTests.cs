@@ -14,6 +14,9 @@ namespace MoTuPerf.Platform.Tests
         [Theory]
         [InlineData("harmony", "harmony_hdc_timeout")]
         [InlineData("harmony", "harmony_hdc_permission_denied")]
+        [InlineData("harmony", "harmony_device_disconnected")]
+        [InlineData("android", "android_device_disconnected")]
+        [InlineData("ios", "ios_device_disconnected")]
         [InlineData("harmony", "")]
         [InlineData("harmony", "   ")]
         [InlineData("ios", "")]
@@ -53,6 +56,7 @@ namespace MoTuPerf.Platform.Tests
                 Assert.Contains("第 1/3 次", messages[0]);
                 Assert.Equal("目标校验已恢复", messages[1]);
                 Assert.Contains("连续三次失败", Assert.Single(failures));
+                Assert.Equal(string.IsNullOrWhiteSpace(reason) ? "harmony_target_unavailable" : reason, collector.LastFailureReason);
                 var records = File.ReadAllLines(path).Select(line =>
                 {
                     using JsonDocument doc = JsonDocument.Parse(line);

@@ -306,6 +306,7 @@ namespace CSharpIosPerfMonitor
         public static bool IsSameFrameSeries(PerfSample previous, PerfSample current)
         {
             if (previous == null || current == null) return false;
+            if (previous.CaptureSegmentId != current.CaptureSegmentId) return false;
             if (!SameText(previous.Source, current.Source)
                 || !SameText(previous.FpsScope, current.FpsScope)
                 || !SameText(previous.FrameSource, current.FrameSource)
@@ -547,6 +548,7 @@ namespace CSharpIosPerfMonitor
             List<double> gaps = new List<double>();
             for (int index = 1; index < samples.Count; index++)
             {
+                if (samples[index].CaptureSegmentId != samples[index - 1].CaptureSegmentId) continue;
                 double gapMs = (samples[index].ElapsedSec - samples[index - 1].ElapsedSec) * 1000.0;
                 if (IsFinite(gapMs) && gapMs > 0 && gapMs <= MaximumInferredWeightMs)
                 {
@@ -563,7 +565,7 @@ namespace CSharpIosPerfMonitor
 
         private static double InferredFallbackWeightMs(List<PerfSample> samples, int index, double cadenceMs)
         {
-            if (index + 1 < samples.Count)
+            if (index + 1 < samples.Count && samples[index + 1].CaptureSegmentId == samples[index].CaptureSegmentId)
             {
                 double nextGapMs = (samples[index + 1].ElapsedSec - samples[index].ElapsedSec) * 1000.0;
                 if (IsFinite(nextGapMs) && nextGapMs > 0 && nextGapMs <= MaximumInferredWeightMs)
@@ -571,7 +573,7 @@ namespace CSharpIosPerfMonitor
                     return nextGapMs;
                 }
             }
-            if (index > 0)
+            if (index > 0 && samples[index - 1].CaptureSegmentId == samples[index].CaptureSegmentId)
             {
                 double previousGapMs = (samples[index].ElapsedSec - samples[index - 1].ElapsedSec) * 1000.0;
                 if (IsFinite(previousGapMs) && previousGapMs > 0 && previousGapMs <= MaximumInferredWeightMs)

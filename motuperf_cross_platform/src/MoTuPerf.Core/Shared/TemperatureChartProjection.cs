@@ -35,6 +35,7 @@ namespace CSharpIosPerfMonitor
             PerfSample displaySample = new PerfSample
             {
                 ElapsedSec = extensionEnd,
+                CaptureSegmentId = latestRealSample.CaptureSegmentId,
                 HasTemperature = true,
                 TemperatureCelsius = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase)
                 {

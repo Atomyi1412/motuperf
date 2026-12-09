@@ -1106,7 +1106,8 @@ namespace MoTuPerf.Desktop
             foreach (PerfSample sample in samples)
             {
                 double? value = selector(sample);
-                if (value.HasValue && double.IsFinite(value.Value)) yield return new ComparisonChartPoint { TimeSec = sample.ElapsedSec, Value = value.Value };
+                if (value.HasValue && double.IsFinite(value.Value)) yield return new ComparisonChartPoint
+                { TimeSec = sample.ElapsedSec, Value = value.Value, CaptureSegmentId = sample.CaptureSegmentId };
             }
         }
 

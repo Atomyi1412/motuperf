@@ -209,7 +209,7 @@ class CSharpPerfContractTests(unittest.TestCase):
         self.assertIn("_target_identity_error", modern_runner)
         self.assertIn('if (kind == "fatal")', collector)
         self.assertIn('WriteDiagnosticsEvent("runner_fatal", fatalMessage, fatalCode)', collector)
-        self.assertIn('FailAndStop(fatalMessage, fatalCode)', collector)
+        self.assertIn('FailAndStop(fatalMessage, fatalCode, reasonCode)', collector)
         self.assertIn("_processesRefreshedAtUtc = DateTime.UtcNow;", main_window)
         self.assertLess(
             main_window.index("ProcessInfo cached = CachedIosProcessForCaptureStart"),

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.ObjectModel;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
@@ -27,12 +28,24 @@ namespace MoTuPerf.Desktop
         private const double IosThermalStateDisplayFreshSeconds = 2.5;
         private const double AndroidThermalStateDisplayFreshSeconds = 7.5;
         private const double HarmonyThermalStateDisplayFreshSeconds = 7.5;
-        private PerfCollector _collector = new PerfCollector();
+        private IPerfCollector _collector;
+        private readonly Func<IPerfCollector> _collectorFactory;
         private ScreenshotService _screenshots;
         private readonly CaptureUiBuffer _captureUi = new CaptureUiBuffer();
         private readonly DispatcherTimer _sampleRefreshTimer;
         private long _uiGeneration;
-        private readonly DeviceLookupService _deviceLookup = new DeviceLookupService();
+        private readonly IDevicePickerLookup _deviceLookup;
+        private readonly TimeSpan _connectionPollInterval;
+        private readonly Stopwatch _sessionClock = new Stopwatch();
+        private readonly List<CaptureInterruption> _captureInterruptions = new List<CaptureInterruption>();
+        private CaptureInterruption _pendingInterruption;
+        private int _captureSegment;
+        private bool _waitingForReconnect;
+        private string _reconnectStatus = "";
+        private ProcessInfo _declinedResumeTarget;
+        private ProcessInfo _approvedResumeTarget;
+        private double _segmentTimeOffset;
+        private long _failureCheckGeneration = -1;
         private readonly ReleaseUpdateService _releaseUpdates = new ReleaseUpdateService();
         private readonly UpdateSettingsStore _updateSettings = new UpdateSettingsStore();
         private bool _capturing;
@@ -60,8 +73,14 @@ namespace MoTuPerf.Desktop
         private readonly Dictionary<string, DataMetricTileViewModel> _liveDataTiles = new Dictionary<string, DataMetricTileViewModel>(StringComparer.Ordinal);
         private readonly Dictionary<string, DataMetricTileViewModel> _selectedDataTiles = new Dictionary<string, DataMetricTileViewModel>(StringComparer.Ordinal);
 
-        public MainWindowViewModel()
+        public MainWindowViewModel() : this(new DeviceLookupService(), () => new PerfCollector(), TimeSpan.FromSeconds(2)) { }
+
+        internal MainWindowViewModel(IDevicePickerLookup deviceLookup, Func<IPerfCollector> collectorFactory, TimeSpan connectionPollInterval)
         {
+            _deviceLookup = deviceLookup;
+            _collectorFactory = collectorFactory;
+            _collector = _collectorFactory();
+            _connectionPollInterval = connectionPollInterval;
             _screenshots = new ScreenshotService(Path.Combine(RuntimeTools.DataDirectory, "screenshots"));
             _checkForUpdates = _updateSettings.LoadCheckForUpdates();
             _skippedUpdateVersion = _updateSettings.LoadSkippedVersion();
@@ -89,22 +108,20 @@ namespace MoTuPerf.Desktop
             _sampleRefreshTimer.Tick += delegate { ApplySamples(_captureUi.Drain(_uiGeneration)); };
         }
 
-        private void BindCaptureCallbacks(long generation, PerfCollector collector, ScreenshotService screenshots)
+        private void BindCaptureCallbacks(long generation, IPerfCollector collector, ScreenshotService screenshots, double timeOffset, int segment)
         {
             collector.SampleReady += sample =>
             {
+                if (!_captureUi.IsCurrent(generation) || sample == null) return;
+                sample.ElapsedSec += timeOffset;
+                sample.CaptureSegmentId = segment;
                 if (_captureUi.Enqueue(generation, sample))
                     screenshots.CaptureDue(sample.ElapsedSec, (int)(sample.ElapsedSec * 1000), CancellationToken.None);
             };
             collector.Message += message => PostCaptureStatus(generation, message);
             collector.Failed += message =>
             {
-                Dispatcher.UIThread.Post(delegate
-                {
-                    if (!_captureUi.IsCurrent(generation)) return;
-                    StopCapture(message, "collector_failed");
-                    CaptureStoppedUnexpectedly?.Invoke(message);
-                });
+                Dispatcher.UIThread.Post(async delegate { await HandleCollectorFailureAsync(generation, collector, message); });
             };
             screenshots.ScreenshotReady += screenshot => HandleScreenshot(screenshot, generation);
             screenshots.Failed += message =>
@@ -122,7 +139,27 @@ namespace MoTuPerf.Desktop
 
         public event PropertyChangedEventHandler PropertyChanged;
         public event Action<string> CaptureStoppedUnexpectedly;
-        public string Version { get { return "v1.0.6"; } }
+        public event Func<ProcessInfo, CancellationToken, Task<bool>> CaptureResumeConfirmationRequested;
+        public string Version { get { return "v1.0.7"; } }
+        public bool IsWaitingForReconnect
+        {
+            get { return _waitingForReconnect; }
+            private set
+            {
+                if (_waitingForReconnect == value) return;
+                _waitingForReconnect = value;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(CaptureLabel));
+                OnPropertyChanged(nameof(CaptureText));
+                OnPropertyChanged(nameof(TargetSummary));
+            }
+        }
+        public string ReconnectStatus
+        {
+            get { return _reconnectStatus; }
+            private set { _reconnectStatus = value; OnPropertyChanged(); if (IsWaitingForReconnect) Status = value; }
+        }
+        public void RetryCaptureReconnect() { _declinedResumeTarget = null; }
         public IReadOnlyList<AppThemeDefinition> ThemeOptions { get { return AppThemeManager.Themes; } }
         public string CurrentThemeName { get { return AppThemeManager.Current.DisplayName; } }
         public string CurrentThemePreviewColor { get { return AppThemeManager.Current.PreviewColor; } }
@@ -246,7 +283,7 @@ namespace MoTuPerf.Desktop
             {
                 if (_selection == null || _selection.Process == null) return "未开始采集";
                 string target = FirstNonEmpty(_selection.Process.Name, _selection.Process.BundleId);
-                return (IsCapturing ? "采集中：" : "目标：") + "pid " + _selection.Process.Pid + (string.IsNullOrWhiteSpace(target) ? "" : " / " + target);
+                return (IsWaitingForReconnect ? "等待重连：" : IsCapturing ? "采集中：" : "目标：") + "pid " + _selection.Process.Pid + (string.IsNullOrWhiteSpace(target) ? "" : " / " + target);
             }
         }
         public DeviceSelection CurrentSelection { get { return _selection; } }
@@ -504,8 +541,8 @@ namespace MoTuPerf.Desktop
         {
             EndFileOperation();
         }
-        public string CaptureText { get { return IsCapturing ? "■  停止采集" : "▶  开始采集"; } }
-        public string CaptureLabel { get { return IsCapturing ? "停止采集" : "开始采集"; } }
+        public string CaptureText { get { return IsCapturing ? "■  " + CaptureLabel : "▶  开始采集"; } }
+        public string CaptureLabel { get { return IsWaitingForReconnect ? "结束采集" : IsCapturing ? "停止采集" : "开始采集"; } }
         public bool ShowFrameMetrics { get { return IsMetricEnabled("FPS"); } }
         public bool ShowFps { get { return IsMetricEnabled("FPS"); } }
         public bool ShowJank { get { return IsMetricEnabled("FPS"); } }
@@ -706,15 +743,38 @@ namespace MoTuPerf.Desktop
             ShowLiveDataTab();
             _sessionStartedAt = DateTime.Now;
             _sessionTarget = _selection;
-            AppInfo app = _selection.App;
-            DeviceInfo device = _selection.Device;
-            CaptureConfig config = new CaptureConfig
+            _captureInterruptions.Clear();
+            _pendingInterruption = null;
+            _declinedResumeTarget = null;
+            _captureSegment = 0;
+            _sessionClock.Restart();
+            _captureCancellation = new CancellationTokenSource();
+            CancellationToken captureToken = _captureCancellation.Token;
+            try
+            {
+                IsCapturing = true;
+                SetAnalysisDataAvailability(false);
+                ShowLiveDataTab();
+                StartCaptureSegment(_selection, captureToken);
+                _ = MonitorDeviceConnectionAsync(captureToken);
+            }
+            catch (Exception ex)
+            {
+                StopCapture("采集启动失败：" + ex.Message + AddDiagnosticsLogHint(""), "start_failed");
+            }
+        }
+
+        private CaptureConfig BuildCaptureConfig(DeviceSelection selection)
+        {
+            ProcessInfo process = selection.Process;
+            DeviceInfo device = selection.Device;
+            return new CaptureConfig
             {
                 Platform = device.Platform,
                 Udid = device.Udid,
                 ProductVersion = device.ProductVersion,
-                BundleId = app == null ? process.BundleId : app.BundleId,
-                TargetPid = targetPid,
+                BundleId = selection.App == null ? process.BundleId : selection.App.BundleId,
+                TargetPid = process.Pid,
                 TargetName = process.Name,
                 TargetStartAbsTime = process.StartAbsTime,
                 TargetAndroidStartTimeTicks = process.AndroidStartTimeTicks,
@@ -733,43 +793,42 @@ namespace MoTuPerf.Desktop
                 CaptureScreenshots = IsMetricEnabled("Screenshot"),
                 ScreenshotIntervalSec = 3
             };
-            try
-            {
-                _collector.Dispose();
-                _screenshots.Stop();
-                _collector = new PerfCollector();
-                _screenshots = new ScreenshotService(Path.Combine(RuntimeTools.DataDirectory, "screenshots"));
-                _uiGeneration = _captureUi.Begin();
-                long generation = _uiGeneration;
-                BindCaptureCallbacks(generation, _collector, _screenshots);
-                _captureCancellation = new CancellationTokenSource();
-                CancellationToken captureToken = _captureCancellation.Token;
-                _screenshots.Udid = config.Udid;
-                _screenshots.Platform = config.Platform;
-                _screenshots.ProductVersion = config.ProductVersion;
-                _screenshots.Enabled = config.CaptureScreenshots;
-                _screenshots.IntervalSec = 3;
-                _screenshots.Reset(_captureCancellation.Token);
-                _collector.Start(config);
-                IsCapturing = true;
-                SetAnalysisDataAvailability(false);
-                ShowLiveDataTab();
-                _sampleRefreshTimer.Start();
-                OnPropertyChanged(nameof(TargetSummary));
-                _ = MonitorDeviceConnectionAsync(config, captureToken, generation, _collector);
-            }
-            catch (Exception ex)
-            {
-                StopCapture("采集启动失败：" + ex.Message + AddDiagnosticsLogHint(""), "start_failed");
-            }
+        }
+
+        private void StartCaptureSegment(DeviceSelection selection, CancellationToken captureToken)
+        {
+            captureToken.ThrowIfCancellationRequested();
+            CaptureConfig config = BuildCaptureConfig(selection);
+            _collector.Dispose();
+            _screenshots.Stop();
+            _collector = _collectorFactory();
+            _screenshots = new ScreenshotService(Path.Combine(RuntimeTools.DataDirectory, "screenshots"));
+            _uiGeneration = _captureUi.Begin();
+            long generation = _uiGeneration;
+            double timeOffset = Math.Max(_sessionClock.Elapsed.TotalSeconds,
+                _sampleBuffer.Count == 0 ? 0 : _sampleBuffer.Max(sample => sample.ElapsedSec) + 0.001);
+            _segmentTimeOffset = Math.Max(timeOffset, (_pendingInterruption?.InterruptedElapsedSec ?? 0) + 0.001);
+            BindCaptureCallbacks(generation, _collector, _screenshots, _segmentTimeOffset, ++_captureSegment);
+            _screenshots.Udid = config.Udid;
+            _screenshots.Platform = config.Platform;
+            _screenshots.ProductVersion = config.ProductVersion;
+            _screenshots.Enabled = config.CaptureScreenshots;
+            _screenshots.IntervalSec = 3;
+            _screenshots.Reset(captureToken);
+            _collector.Start(config);
+            _sampleRefreshTimer.Start();
+            OnPropertyChanged(nameof(TargetSummary));
         }
         public void StopCapture(string status, string reason = "stop_requested")
         {
-            _collector.Stop(reason);
             _sampleRefreshTimer.Stop();
             ApplySamples(_captureUi.Drain(_uiGeneration, int.MaxValue, close: true));
+            _collector.Stop(reason);
             _screenshots.Stop();
             CancelCaptureToken();
+            _sessionClock.Stop();
+            IsWaitingForReconnect = false;
+            _pendingInterruption = null;
             IsCapturing = false;
             SetAnalysisDataAvailability(true);
             UpdateAnalysisData();
@@ -1024,6 +1083,7 @@ namespace MoTuPerf.Desktop
         private void UpdateDataPanels()
         {
             PerfSample latest = _sampleBuffer.Count == 0 ? null : _sampleBuffer[_sampleBuffer.Count - 1];
+            if (IsWaitingForReconnect || (IsCapturing && latest != null && latest.CaptureSegmentId != _captureSegment)) latest = null;
             PerfSample selected = null;
             if (_selectedTime.HasValue && _sampleBuffer.Count > 0)
             {
@@ -1258,33 +1318,175 @@ namespace MoTuPerf.Desktop
             token.Cancel();
             token.Dispose();
         }
-        private async Task MonitorDeviceConnectionAsync(CaptureConfig config, CancellationToken token, long generation, PerfCollector collector)
+        private async Task<bool?> ProbeCaptureDeviceAsync(CancellationToken token)
+        {
+            using var probe = CancellationTokenSource.CreateLinkedTokenSource(token);
+            probe.CancelAfter(TimeSpan.FromSeconds(8));
+            try
+            {
+                DeviceInfo device = _sessionTarget.Device;
+                return await _deviceLookup.IsDeviceOnlineAsync(device.Udid, device.Platform, probe.Token).WaitAsync(probe.Token);
+            }
+            catch (OperationCanceledException) when (!token.IsCancellationRequested) { return null; }
+            catch (OperationCanceledException) { throw; }
+            catch { return null; }
+        }
+
+        private async Task HandleCollectorFailureAsync(long generation, IPerfCollector collector, string message)
+        {
+            if (!IsCapturing || !_captureUi.IsCurrent(generation) || _failureCheckGeneration == generation) return;
+            _failureCheckGeneration = generation;
+            CancellationToken token = _captureCancellation.Token;
+            string reason = collector.LastFailureReason ?? "";
+            bool disconnected = reason == "device_disconnected" || reason == "android_device_disconnected"
+                || reason == "harmony_device_disconnected" || reason == "ios_device_disconnected";
+            if (disconnected) { WaitForCaptureReconnect("设备连接中断：" + message); return; }
+            Status = "采集出现异常，正在检查设备连接...";
+            try
+            {
+                bool? online = await ProbeCaptureDeviceAsync(token);
+                if (!online.HasValue)
+                {
+                    await Task.Delay(_connectionPollInterval, token);
+                    online = await ProbeCaptureDeviceAsync(token);
+                }
+                if (token.IsCancellationRequested || !_captureUi.IsCurrent(generation)) return;
+                if (online == false)
+                {
+                    WaitForCaptureReconnect("设备连接中断：" + message);
+                    return;
+                }
+                StopCapture(message, "collector_failed");
+                CaptureStoppedUnexpectedly?.Invoke(message);
+            }
+            catch (OperationCanceledException) { }
+        }
+
+        private void WaitForCaptureReconnect(string reason)
+        {
+            if (!IsCapturing || IsWaitingForReconnect) return;
+            _sampleRefreshTimer.Stop();
+            ApplySamples(_captureUi.Drain(_uiGeneration, int.MaxValue, close: true));
+            _collector.RecordEvent("capture_interrupted", reason, "device_disconnected");
+            _collector.Stop("waiting_for_device_reconnect");
+            _screenshots.Stop();
+            double elapsed = Math.Max(_sessionClock.Elapsed.TotalSeconds,
+                _sampleBuffer.Count == 0 ? 0 : _sampleBuffer.Max(sample => sample.ElapsedSec));
+            _pendingInterruption = new CaptureInterruption
+            {
+                InterruptedAt = DateTime.Now, InterruptedElapsedSec = elapsed,
+                PreviousPid = _selection.Process.Pid, Reason = reason
+            };
+            _captureInterruptions.Add(_pendingInterruption);
+            _declinedResumeTarget = null;
+            _approvedResumeTarget = null;
+            IsWaitingForReconnect = true;
+            foreach (MetricRowViewModel metric in Metrics) metric.Value = "--";
+            ResetDataTiles(_liveDataTiles);
+            ReconnectStatus = "连接已中断，等待原设备重连；已有数据已保留，可点击“结束采集”保存。";
+        }
+
+        private async Task<List<ProcessInfo>> ReadReconnectProcessesAsync(CancellationToken token)
+        {
+            using var query = CancellationTokenSource.CreateLinkedTokenSource(token);
+            query.CancelAfter(TimeSpan.FromSeconds(25));
+            return await _deviceLookup.ListProcessesAsync(_sessionTarget.Device, query.Token).WaitAsync(query.Token);
+        }
+
+        private async Task TryReconnectCaptureAsync(CancellationToken token)
+        {
+            try
+            {
+                List<ProcessInfo> processes = await ReadReconnectProcessesAsync(token);
+                if (token.IsCancellationRequested || !IsWaitingForReconnect) return;
+                var candidates = CaptureReconnectTargetResolver.Candidates(_selection, processes);
+                ProcessInfo current = candidates.SingleOrDefault(process =>
+                    CaptureReconnectTargetResolver.SameInstance(_selection.Process, process, _selection.Device.Platform));
+                bool originalInstance = current != null;
+                if (current == null && candidates.Count == 1) current = candidates[0];
+                if (current == null)
+                {
+                    ReconnectStatus = candidates.Count == 0
+                        ? "设备已连接，等待原应用进程；请在设备上打开原应用，或点击“结束采集”保存。"
+                        : "原应用存在多个候选进程，暂不自动续采；请结束采集后重新选择目标。";
+                    return;
+                }
+                if (!originalInstance && !CaptureReconnectTargetResolver.SameSnapshot(_approvedResumeTarget, current))
+                {
+                    if (CaptureReconnectTargetResolver.SameSnapshot(_declinedResumeTarget, current)) return;
+                    ReconnectStatus = "设备已连接，原进程已变化或实例无法确认，等待确认是否继续。";
+                    var confirm = CaptureResumeConfirmationRequested;
+                    if (confirm == null) return;
+                    bool accepted = await confirm(current, token);
+                    if (token.IsCancellationRequested || !IsWaitingForReconnect) return;
+                    if (!accepted)
+                    {
+                        _declinedResumeTarget = current;
+                        ReconnectStatus = "已暂缓续采；可点击“重新检查”再次确认，或“结束采集”保存已有数据。";
+                        return;
+                    }
+                    // A process can restart again while the confirmation dialog is open.
+                    var latest = CaptureReconnectTargetResolver.Candidates(_selection, await ReadReconnectProcessesAsync(token));
+                    if (token.IsCancellationRequested || !IsWaitingForReconnect) return;
+                    current = latest.SingleOrDefault(process => CaptureReconnectTargetResolver.SameSnapshot(current, process));
+                    if (current == null) { ReconnectStatus = "确认期间目标进程再次变化，正在重新检查。"; return; }
+                    _approvedResumeTarget = current;
+                }
+                if (await ProbeCaptureDeviceAsync(token) != true || token.IsCancellationRequested || !IsWaitingForReconnect) return;
+                var selection = new DeviceSelection(_selection.Device, _selection.App, current);
+                StartCaptureSegment(selection, token);
+                _selection = selection;
+                _pendingInterruption.ResumedAt = DateTime.Now;
+                _pendingInterruption.ResumedElapsedSec = _segmentTimeOffset;
+                _pendingInterruption.ResumedPid = current.Pid;
+                _collector.RecordEvent("capture_resumed", "设备重连后续采，片段 " + _captureSegment
+                    + "，PID " + _pendingInterruption.PreviousPid + " → " + current.Pid, "device_reconnected");
+                _pendingInterruption = null;
+                IsWaitingForReconnect = false;
+                Status = "设备已重连，已继续本次采集；断线期间保留缺口。";
+                OnPropertyChanged(nameof(CurrentSelection));
+                OnPropertyChanged(nameof(ProcessSummary));
+                OnPropertyChanged(nameof(TargetSummary));
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            catch (Exception ex)
+            {
+                if (token.IsCancellationRequested || !IsWaitingForReconnect) return;
+                ApplySamples(_captureUi.Drain(_uiGeneration, int.MaxValue, close: true));
+                _collector.Stop("reconnect_attempt_failed");
+                _screenshots.Stop();
+                _sampleRefreshTimer.Stop();
+                ReconnectStatus = "恢复采集暂未成功，将自动重试：" + ex.Message;
+            }
+        }
+
+        private async Task MonitorDeviceConnectionAsync(CancellationToken token)
         {
             int offlineCount = 0;
             bool? previousOnline = true;
-            collector.RecordEvent("device_monitor_started", "设备连接监测已启动", "started");
+            _collector.RecordEvent("device_monitor_started", "设备连接监测已启动", "started");
             while (!token.IsCancellationRequested)
             {
-                try { await Task.Delay(2000, token); }
+                try { await Task.Delay(_connectionPollInterval, token); }
                 catch (OperationCanceledException) { return; }
                 bool? online;
-                try { online = await _deviceLookup.IsDeviceOnlineAsync(config.Udid, config.Platform, token); }
+                try { online = await ProbeCaptureDeviceAsync(token); }
                 catch (OperationCanceledException) { return; }
-                catch { online = null; }
+                if (token.IsCancellationRequested) return;
                 if (online != previousOnline)
-                    collector.RecordEvent("device_connection_changed", online.HasValue ? (online.Value ? "设备在线" : "设备离线") : "设备探测失败，连接状态未知", online.HasValue ? (online.Value ? "online" : "offline") : "unknown");
+                    _collector.RecordEvent("device_connection_changed", online.HasValue ? (online.Value ? "设备在线" : "设备离线") : "设备探测失败，连接状态未知", online.HasValue ? (online.Value ? "online" : "offline") : "unknown");
                 previousOnline = online;
+                if (IsWaitingForReconnect)
+                {
+                    if (online == true) await TryReconnectCaptureAsync(token);
+                    else if (!online.HasValue) ReconnectStatus = "连接状态暂时无法确认，正在重试；请检查数据线和设备授权。";
+                    continue;
+                }
                 if (!online.HasValue) { offlineCount = 0; continue; }
                 offlineCount = online.Value ? 0 : offlineCount + 1;
                 if (offlineCount < 2) continue;
-                Dispatcher.UIThread.Post(delegate
-                {
-                    if (!IsCapturing || !_captureUi.IsCurrent(generation)) return;
-                    string message = AddDiagnosticsLogHint("检测到设备已断开，采集已停止");
-                    StopCapture(message, "device_disconnected");
-                    CaptureStoppedUnexpectedly?.Invoke(message);
-                });
-                return;
+                WaitForCaptureReconnect("检测到原设备已断开");
+                offlineCount = 0;
             }
         }
         private static string FirstNonEmpty(params string[] values)
@@ -1354,6 +1556,7 @@ namespace MoTuPerf.Desktop
                 CaptureThermalState = true,
                 Samples = _sampleBuffer.ToList()
             };
+            document.CaptureInterruptions = _captureInterruptions.ToList();
             for (int index = 0; index < Screenshots.Count; index++)
             {
                 ScreenshotItemViewModel item = Screenshots[index];
@@ -1422,6 +1625,8 @@ namespace MoTuPerf.Desktop
             _selectionNeedsRefresh = true;
             UpdateThermalMetricPresentation();
             _sessionStartedAt = document.StartedAt;
+            _captureInterruptions.Clear();
+            _captureInterruptions.AddRange(document.CaptureInterruptions ?? new List<CaptureInterruption>());
             _selectedTime = document.SelectedTime;
             ViewStartTime = 0;
             ViewEndTime = 0;

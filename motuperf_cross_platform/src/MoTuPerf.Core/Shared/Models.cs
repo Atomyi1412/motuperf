@@ -626,6 +626,8 @@ namespace CSharpIosPerfMonitor
 
         public DateTime Timestamp { get; set; }
         public double ElapsedSec { get; set; }
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+        public int CaptureSegmentId { get; set; }
         public int TargetPid { get; set; }
         public bool HasFps { get; set; }
         public double Fps { get; set; }

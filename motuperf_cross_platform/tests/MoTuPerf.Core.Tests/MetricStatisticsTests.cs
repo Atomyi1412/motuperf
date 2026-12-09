@@ -7,6 +7,18 @@ namespace MoTuPerf.Core.Tests
     public sealed class MetricStatisticsTests
     {
         [Fact]
+        public void ReconnectGapNeverBecomesFallbackFpsWeightOrDrop()
+        {
+            var first = new PerfSample { ElapsedSec = 1, HasFps = true, FpsUpdated = true, Fps = 60, CaptureSegmentId = 1 };
+            var resumed = new PerfSample { ElapsedSec = 5, HasFps = true, FpsUpdated = true, Fps = 10, CaptureSegmentId = 2 };
+            FpsStatistics result = MetricStatistics.ComputeFps(new[] { first, resumed });
+            Assert.Equal(2, result.TotalDurationSec, 5);
+            Assert.Equal(35, result.Average, 5);
+            Assert.Equal(0, result.DropPerHour);
+            Assert.False(MetricStatistics.IsSameFrameSeries(first, resumed));
+        }
+
+        [Fact]
         public void FpsStatisticsUseOnlyFreshSamples()
         {
             PerfSample fresh = new PerfSample { HasFps = true, Fps = 60, FpsUpdated = true, ElapsedSec = 1 };

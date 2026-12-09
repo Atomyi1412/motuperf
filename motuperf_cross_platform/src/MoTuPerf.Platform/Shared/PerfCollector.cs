@@ -11,7 +11,19 @@ using System.Threading.Tasks;
 
 namespace CSharpIosPerfMonitor
 {
-    public sealed class PerfCollector : IDisposable
+    public interface IPerfCollector : IDisposable
+    {
+        event Action<PerfSample> SampleReady;
+        event Action<string> Message;
+        event Action<string> Failed;
+        string LastDiagnosticsLogPath { get; }
+        string LastFailureReason { get; }
+        void Start(CaptureConfig config);
+        void Stop(string reason);
+        void RecordEvent(string kind, string message, string reason);
+    }
+
+    public sealed class PerfCollector : IPerfCollector
     {
         private const double MaximumReasonableFps = 240.0;
         private const double MaximumReasonableFrameTimeMs = 60000.0;
@@ -103,10 +115,12 @@ namespace CSharpIosPerfMonitor
         public event Action<string> Message;
         public event Action<string> Failed;
         public string LastDiagnosticsLogPath { get; private set; }
+        public string LastFailureReason { get; private set; } = "";
 
         public void Start(CaptureConfig config)
         {
             Stop("replaced_by_new_capture");
+            LastFailureReason = "";
             int targetPid = config == null || !config.TargetPid.HasValue ? 0 : config.TargetPid.Value;
             if (targetPid <= 0)
             {
@@ -817,7 +831,7 @@ namespace CSharpIosPerfMonitor
                     WriteDiagnosticsEvent("runner_failure_reason", fatalMessage, reasonCode);
                 // Keep the terminal lifecycle code stable for the UI while the
                 // diagnostic event retains the concrete transport reason.
-                FailAndStop(fatalMessage, fatalCode);
+                FailAndStop(fatalMessage, fatalCode, reasonCode);
                 return;
             }
             if (kind == "status")
@@ -1627,8 +1641,9 @@ namespace CSharpIosPerfMonitor
             FailAndStop(message, "capture_failure");
         }
 
-        private void FailAndStop(string message, string reason)
+        private void FailAndStop(string message, string reason, string failureReason = null)
         {
+            LastFailureReason = string.IsNullOrWhiteSpace(failureReason) ? reason : failureReason;
             string diagnosticMessage = WithDiagnosticsLogPath(message);
             WriteDiagnosticsEvent("capture_failure", diagnosticMessage, reason);
             Stop(reason);

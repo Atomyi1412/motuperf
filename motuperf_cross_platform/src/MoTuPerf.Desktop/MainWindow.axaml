@@ -14,7 +14,7 @@
         WindowStartupLocation="CenterScreen"
         Closing="WindowClosing">
   <Border Classes="mainWindowFrame">
-  <Grid RowDefinitions="40,64,*" Background="{DynamicResource Theme.WindowBackground}">
+  <Grid RowDefinitions="40,64,Auto,*" Background="{DynamicResource Theme.WindowBackground}">
     <Border Grid.Row="0" Background="{DynamicResource Theme.TitleBarBackground}" BorderBrush="{DynamicResource Theme.Border}" BorderThickness="0,0,0,1"
             PointerPressed="TitleBarPointerPressed" DoubleTapped="TitleBarDoubleTapped">
       <Grid ColumnDefinitions="500,*,326">
@@ -125,7 +125,21 @@
       </Grid>
     </Border>
 
-    <Grid x:Name="MainContent" Grid.Row="2" ColumnDefinitions="Auto,*" Background="{DynamicResource Theme.WindowBackground}">
+    <Border x:Name="ReconnectBanner" Grid.Row="2" IsVisible="{Binding IsWaitingForReconnect}"
+            Background="{DynamicResource Theme.PanelHeaderBackground}" BorderBrush="{DynamicResource Theme.Accent}"
+            BorderThickness="0,0,0,1" Padding="18,10">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="18">
+        <StackPanel Spacing="4" VerticalAlignment="Center">
+          <TextBlock Text="连接中断 · 等待重连" FontWeight="SemiBold" Foreground="{DynamicResource Theme.TextPrimary}" />
+          <TextBlock Text="{Binding ReconnectStatus}" TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis"
+                     Foreground="{DynamicResource Theme.TextSecondary}" ToolTip.Tip="{Binding ReconnectStatus}" />
+        </StackPanel>
+        <Button x:Name="RetryCaptureReconnectButton" Grid.Column="1" Classes="primaryToolbarButton" Content="重新检查"
+                Click="RetryCaptureReconnect" VerticalAlignment="Center" />
+      </Grid>
+    </Border>
+
+    <Grid x:Name="MainContent" Grid.Row="3" ColumnDefinitions="Auto,*" Background="{DynamicResource Theme.WindowBackground}">
 
       <Border Grid.Column="0" Width="{Binding ParametersWidth}" Background="{DynamicResource Theme.PanelBackground}" BorderBrush="{DynamicResource Theme.Border}" BorderThickness="0,0,1,0">
         <Grid>
@@ -383,10 +397,10 @@
       </Grid>
     </Grid>
 
-    <vm:SessionComparisonWorkspace x:Name="CurveAnalysisWorkspace" Grid.Row="1" Grid.RowSpan="2"
+    <vm:SessionComparisonWorkspace x:Name="CurveAnalysisWorkspace" Grid.Row="1" Grid.RowSpan="3"
                                    IsVisible="False" ZIndex="30" />
 
-    <Border x:Name="SessionLoadingOverlay" Grid.Row="0" Grid.RowSpan="3"
+    <Border x:Name="SessionLoadingOverlay" Grid.Row="0" Grid.RowSpan="4"
             Classes="sessionLoadingOverlay" IsVisible="{Binding IsFileOperationInProgress}"
             IsHitTestVisible="True" ZIndex="100">
       <Border Classes="sessionLoadingPanel" HorizontalAlignment="Center" VerticalAlignment="Center">

@@ -59,6 +59,7 @@ namespace MoTuPerf.Desktop
 
         private bool BreakBetween(PerfSample before, PerfSample after)
         {
+            if (before.CaptureSegmentId != after.CaptureSegmentId) return true;
             // Sampled frame counts stay visually continuous across short provenance resets. Exact
             // ordered-frame metrics still split because their interval crosses incompatible sources.
             if (_frames && !_measuredGap

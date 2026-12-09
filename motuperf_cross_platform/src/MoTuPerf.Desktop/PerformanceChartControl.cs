@@ -439,6 +439,8 @@ namespace MoTuPerf.Desktop
                     if (project != null)
                     {
                         bool tail = ReferenceEquals(realSegment[realSegment.Count - 1], entry.Samples[entry.Samples.Count - 1]);
+                        tail &= _orderedSamples.Count == 0 || realSegment[realSegment.Count - 1].CaptureSegmentId
+                            == _orderedSamples[_orderedSamples.Count - 1].CaptureSegmentId;
                         segment = project(realSegment, tail ? _cachedMaxTime : realSegment[realSegment.Count - 1].ElapsedSec);
                     }
                     Point? previousPoint = null;

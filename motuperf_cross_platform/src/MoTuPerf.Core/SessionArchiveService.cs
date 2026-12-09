@@ -16,6 +16,7 @@ namespace CSharpIosPerfMonitor
             SelectedBundleId = "";
             Samples = new List<PerfSample>();
             Screenshots = new List<SessionScreenshot>();
+            CaptureInterruptions = new List<CaptureInterruption>();
         }
 
         public string Format { get; set; }
@@ -36,6 +37,18 @@ namespace CSharpIosPerfMonitor
         public bool CaptureThermalState { get; set; }
         public List<PerfSample> Samples { get; set; }
         public List<SessionScreenshot> Screenshots { get; set; }
+        public List<CaptureInterruption> CaptureInterruptions { get; set; }
+    }
+
+    public sealed class CaptureInterruption
+    {
+        public DateTime InterruptedAt { get; set; }
+        public double InterruptedElapsedSec { get; set; }
+        public DateTime? ResumedAt { get; set; }
+        public double? ResumedElapsedSec { get; set; }
+        public string Reason { get; set; } = "";
+        public int PreviousPid { get; set; }
+        public int? ResumedPid { get; set; }
     }
 
     public sealed class SessionScreenshot
@@ -70,7 +83,7 @@ namespace CSharpIosPerfMonitor
             if (!string.IsNullOrWhiteSpace(parent)) Directory.CreateDirectory(parent);
             if ((document.Screenshots ?? new List<SessionScreenshot>()).Count > MaximumScreenshots)
                 throw new InvalidDataException("现场文件截图数量异常。");
-            ValidateFrameIntervals(document);
+            ValidateSampleData(document);
             string tempPath = fullPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {
@@ -157,7 +170,7 @@ namespace CSharpIosPerfMonitor
                         throw new InvalidDataException("不是受支持的 MoTuPerf 现场文件。");
                     }
                     if (document.Version < 0 || document.Version > 5) throw new InvalidDataException("现场文件版本不受支持：" + document.Version);
-                    ValidateFrameIntervals(document);
+                    ValidateSampleData(document);
                     List<SessionScreenshot> screenshots = document.Screenshots ?? new List<SessionScreenshot>();
                     if (screenshots.Count > MaximumScreenshots) throw new InvalidDataException("现场文件截图数量异常。");
                     HashSet<string> entryNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "session.json" };
@@ -194,10 +207,23 @@ namespace CSharpIosPerfMonitor
             }
         }
 
-        private static void ValidateFrameIntervals(SessionDocument document)
+        private static void ValidateSampleData(SessionDocument document)
         {
+            if (document.CaptureInterruptions?.Count > 100000)
+                throw new InvalidDataException("现场文件的中断记录数量异常。");
+            foreach (CaptureInterruption interruption in document.CaptureInterruptions ?? new List<CaptureInterruption>())
+            {
+                if (interruption == null || !double.IsFinite(interruption.InterruptedElapsedSec)
+                    || interruption.InterruptedElapsedSec < 0
+                    || (interruption.ResumedElapsedSec.HasValue
+                        && (!double.IsFinite(interruption.ResumedElapsedSec.Value)
+                            || interruption.ResumedElapsedSec < interruption.InterruptedElapsedSec)))
+                    throw new InvalidDataException("现场文件的中断时间无效。");
+            }
             foreach (PerfSample sample in document.Samples ?? new List<PerfSample>())
             {
+                if (sample?.CaptureSegmentId < 0)
+                    throw new InvalidDataException("现场文件的采集片段无效。");
                 if (sample?.FrameIntervalsMs != null && !FrameIntervalData.IsUsable(sample))
                     throw new InvalidDataException("现场文件的逐帧间隔与帧数、观测时长或帧来源不一致。");
             }

@@ -13,6 +13,7 @@ namespace MoTuPerf.Desktop
     {
         public double TimeSec { get; set; }
         public double Value { get; set; }
+        public int CaptureSegmentId { get; set; }
     }
 
     public sealed class ComparisonChartSeries
@@ -375,6 +376,7 @@ namespace MoTuPerf.Desktop
                 var points = item.Points.Select(point => new ComparisonChartPoint
                 {
                     TimeSec = point.TimeSec * scale,
+                    CaptureSegmentId = point.CaptureSegmentId,
                     Value = point.Value
                 }).ToList();
                 return new VisibleSeries(item.Series, points);
@@ -518,15 +520,18 @@ namespace MoTuPerf.Desktop
             {
                 bool started = false;
                 double previousTime = 0;
+                int previousSegment = 0;
                 double typicalGap = TypicalGap(points);
                 foreach (ComparisonChartPoint point in points)
                 {
                     Point location = MapPoint(plot, minValue, maxValue, startTime, endTime, point.TimeSec, point.Value);
-                    bool breakLine = started && typicalGap > 0 && point.TimeSec - previousTime > Math.Max(2.2, typicalGap * 3.0);
+                    bool breakLine = started && (point.CaptureSegmentId != previousSegment
+                        || (typicalGap > 0 && point.TimeSec - previousTime > Math.Max(2.2, typicalGap * 3.0)));
                     if (!started || breakLine) geometryContext.BeginFigure(location, false);
                     else geometryContext.LineTo(location);
                     started = true;
                     previousTime = point.TimeSec;
+                    previousSegment = point.CaptureSegmentId;
                 }
             }
             using (context.PushClip(plot))
@@ -711,7 +716,10 @@ namespace MoTuPerf.Desktop
                     if (points[i].Value < points[min].Value) min = i;
                     if (points[i].Value > points[max].Value) max = i;
                 }
-                foreach (int index in new[] { start, Math.Min(min, max), Math.Max(min, max), end }.Distinct().OrderBy(value => value))
+                var indices = new SortedSet<int> { start, min, max, end };
+                for (int i = start + 1; i <= end; i++)
+                    if (points[i].CaptureSegmentId != points[i - 1].CaptureSegmentId) { indices.Add(i - 1); indices.Add(i); }
+                foreach (int index in indices)
                 {
                     AddUnique(compact, points[index]);
                 }

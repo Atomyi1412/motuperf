@@ -44,6 +44,7 @@ namespace CSharpIosPerfMonitor
             return new PerfSample
             {
                 ElapsedSec = elapsedSec,
+                CaptureSegmentId = source.CaptureSegmentId,
                 HasThermalState = true,
                 ThermalStateLevel = source.ThermalStateLevel,
                 ThermalStateName = source.ThermalStateName,

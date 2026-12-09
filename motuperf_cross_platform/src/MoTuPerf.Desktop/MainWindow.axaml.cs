@@ -33,12 +33,13 @@ namespace MoTuPerf.Desktop
         private readonly SemaphoreSlim _devicePickerGate = new SemaphoreSlim(1, 1);
         private readonly SemaphoreSlim _screenshotViewerGate = new SemaphoreSlim(1, 1);
         private readonly SemaphoreSlim _updateFlowGate = new SemaphoreSlim(1, 1);
-        public MainWindow()
+        public MainWindow() : this(new MainWindowViewModel()) { }
+        internal MainWindow(MainWindowViewModel viewModel)
         {
             InitializeComponent();
             _curveAnalysisWorkspace = this.FindControl<SessionComparisonWorkspace>("CurveAnalysisWorkspace");
-            MainWindowViewModel viewModel = new MainWindowViewModel();
             viewModel.CaptureStoppedUnexpectedly += async delegate { await OfferSaveAsync(); };
+            viewModel.CaptureResumeConfirmationRequested += ConfirmCaptureResumeAsync;
             DataContext = viewModel;
             AppLanguageManager.LanguageChanged += RefreshLanguagePresentation;
             _curveAnalysisWorkspace?.SetLanguage(AppLanguageManager.IsChinese);
@@ -760,6 +761,22 @@ namespace MoTuPerf.Desktop
         private async Task<bool> ConfirmAsync(string title, string message, string accept, string cancel)
         {
             return await new ConfirmDialogWindow(title, message, accept, cancel).ShowDialog<bool>(this);
+        }
+
+        private void RetryCaptureReconnect(object sender, RoutedEventArgs e)
+        {
+            (DataContext as MainWindowViewModel)?.RetryCaptureReconnect();
+        }
+
+        private async Task<bool> ConfirmCaptureResumeAsync(CSharpIosPerfMonitor.ProcessInfo process, CancellationToken token)
+        {
+            if (token.IsCancellationRequested || _isClosed) return false;
+            string name = string.IsNullOrWhiteSpace(process.DisplayName) ? process.Name : process.DisplayName;
+            var dialog = new ConfirmDialogWindow("确认继续采集", "设备已重新连接，但原进程已重启或无法确认仍是同一个实例。\n\n"
+                + "应用/进程：" + name + "\n当前 PID：" + process.Pid
+                + "\n\n是否继续采集到当前现场？断线期间的数据保持缺测。", "继续采集", "暂不继续");
+            using var registration = token.Register(() => Avalonia.Threading.Dispatcher.UIThread.Post(() => dialog.Close(false)));
+            return await dialog.ShowDialog<bool>(this);
         }
 
         private static void WriteTextAtomic(string path, string content)

@@ -26,6 +26,13 @@
           <StackPanel Margin="22,10,18,12" Spacing="9">
           <Border Classes="helpSection">
             <StackPanel>
+              <TextBlock Text="v1.0.7" Classes="helpTitle" />
+              <TextBlock Text="2026-12-09" Classes="dialogHint" />
+              <TextBlock Classes="helpBody" TextWrapping="Wrap" Text="• 采集时意外断开设备连接后保留当前现场，显示等待重连，可随时结束并保存已有数据。&#10;• 原设备和原进程实例恢复后自动续采；进程重启或无法确认实例时，确认后再继续，避免误接其他进程。&#10;• 断线前后保存在同一份现场中，记录中断和恢复时间；断线区间保持缺测，不补零、不计为卡顿，图表及统计按采集片段隔离。" />
+            </StackPanel>
+          </Border>
+          <Border Classes="helpSection">
+            <StackPanel>
               <TextBlock Text="v1.0.6" Classes="helpTitle" />
               <TextBlock Text="2026-12-02" Classes="dialogHint" />
               <TextBlock Classes="helpBody" TextWrapping="Wrap" Text="• 保存现场时，默认文件名包含设备型号和本地保存时间，缺少型号时使用“未知设备”。&#10;• 修复红米 K40 等部分 Android 14 设备的游戏图层归属识别，恢复可验证图层的显示帧耗时、卡顿和严重卡顿采集。" />
@@ -36,13 +43,6 @@
               <TextBlock Text="v1.0.5" Classes="helpTitle" />
               <TextBlock Text="2026-12-02" Classes="dialogHint" />
               <TextBlock Classes="helpBody" TextWrapping="Wrap" Text="• 修复采集过程中按空格键会误触“停止采集”的问题；采集按钮不再接收键盘焦点，鼠标点击仍可正常启停。" />
-            </StackPanel>
-          </Border>
-          <Border Classes="helpSection">
-            <StackPanel>
-              <TextBlock Text="v1.0.4" Classes="helpTitle" />
-              <TextBlock Text="2026-12-01" Classes="dialogHint" />
-              <TextBlock Classes="helpBody" TextWrapping="Wrap" Text="• 修复部分 iOS 27 / iPadOS 27 设备的电池温度缺测。旧接口无有效温度时，改从设备电池包诊断数据读取摄氏温度。" />
             </StackPanel>
           </Border>
         </StackPanel>

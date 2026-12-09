@@ -60,7 +60,8 @@
               <TextBlock Classes="helpItemTitle" Text="3. 鸿蒙" />
               <TextBlock Classes="helpBody" TextWrapping="Wrap" Text="设备端开启开发者调试，连接 USB 后解锁并允许调试。首次使用 HDC 时按“鸿蒙连接与指标”中的向导准备连接工具。" />
               <TextBlock Classes="helpItemTitle" Text="4. 无设备或突然断开" />
-              <TextBlock Classes="helpBody" TextWrapping="Wrap" Text="按顺序检查数据线、USB 端口、授权状态、系统驱动和 HDC，再点击设备刷新。设备拔出会停止采集，并询问是否保存已有数据。" />
+              <TextBlock Classes="helpBody" TextWrapping="Wrap" Text="按顺序检查数据线、USB 端口、授权状态、系统驱动和 HDC。采集中意外断线会保留已有数据并等待原设备重连；原进程实例仍在时自动续采，进程重启或实例无法确认时需确认后继续。等待期间可点击“结束采集”保存。" />
+              <TextBlock Classes="dialogHint" FontWeight="SemiBold" TextWrapping="Wrap" Text="断线期间的数据无法补回，曲线保留缺口，不补零、不把断线算成卡顿。应用未运行时等待原应用；多个候选进程时需结束后重新选择。软件退出或崩溃不属于重连续采。" />
               <TextBlock Classes="dialogHint" Foreground="{DynamicResource Theme.Accent}" FontWeight="SemiBold" TextWrapping="Wrap" Text="重点：Windows 检测不到 Apple 设备时，优先查看 Apple 设备驱动提示；不要把驱动问题当成应用进程问题。" />
             </StackPanel>
           </Border>
@@ -124,7 +125,7 @@
               <TextBlock Classes="helpItemTitle" Text="2. 导出数据" />
               <TextBlock Classes="helpBody" TextWrapping="Wrap" Text="导出会生成 CSV，包含设备信息、目标 PID、指标统计和采样数据。默认按秒汇总，便于阅读和对比；需要完整时间戳时选择原始明细，现场文件本身不受导出方式影响。" />
               <TextBlock Classes="helpItemTitle" Text="3. 再次采集" />
-              <TextBlock Classes="helpBody" TextWrapping="Wrap" Text="打开现场后再次采集，点击“开始采集”会要求重新确认当前设备、应用和进程。停止采集、设备断开或退出时选择“保存”，功能与顶部保存按钮一致。" />
+              <TextBlock Classes="helpBody" TextWrapping="Wrap" Text="打开现场后再次采集，点击“开始采集”会要求重新确认当前设备、应用和进程。主动停止、等待重连时结束采集或退出时选择“保存”，功能与顶部保存按钮一致；现场文件记录中断和恢复时间。" />
               <TextBlock Classes="helpItemTitle" Text="4. 主题与数据目录" />
               <TextBlock Classes="helpBody" TextWrapping="Wrap" Text="右上角调色板图标可选择深色、明亮或绿色主题，不改变采集数据或指标口径。在“设置 → 设置目录”查看或更换当前数据目录；Windows 默认使用软件目录下的 data，macOS 默认使用 ~/Library/Application Support/MoTuPerf/data，以设置中显示的实际目录为准。手动保存的现场文件以所选位置为准。" />
               <TextBlock Classes="helpItemTitle" Text="5. 清理与迁移数据" />
@@ -155,7 +156,7 @@
               <TextBlock Classes="helpItemTitle" Text="3. 没有 FPS、FrameTime 或 Jank" />
               <TextBlock Classes="helpBody" TextWrapping="Wrap" Text="这些指标依赖设备实际提供的显示帧源，先等待采集器建立帧源；仍无数据时不要用其他指标替代，查看状态提示和导出中的 Source、Scope、Updated 字段。" />
               <TextBlock Classes="helpItemTitle" Text="4. 采集中断或报错" />
-              <TextBlock Classes="helpBody" TextWrapping="Wrap" Text="先保存现场文件，在“设置 → 设置目录”确认当前数据目录，再到该目录的 logs 文件夹查找对应时间的 collector-*.log。日志中的 source、PID、设备断开和帧源状态可用于定位问题。采集中不要拔线或切换设备。" />
+              <TextBlock Classes="helpBody" TextWrapping="Wrap" Text="意外断线时先等待原设备重连；不继续测试可点击“结束采集”保存。其他采集错误请保存现场，再到“设置 → 设置目录”对应目录的 logs 文件夹查找 collector-*.log；重连可能产生多个片段日志，请保留同一测试时段的日志。" />
               <TextBlock Classes="dialogHint" Foreground="{DynamicResource Theme.Accent}" FontWeight="SemiBold" TextWrapping="Wrap" Text="重点：日志用于定位原因，不能把缺测数据补成 0；需要对比时同时查看指标来源和统计范围。" />
             </StackPanel>
           </Border>
