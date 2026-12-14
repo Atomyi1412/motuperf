@@ -79,6 +79,7 @@ jobs:
           name: windows-release
           path: motuperf_cross_platform/dist/installer/MoTuPerf-Setup-v${{ needs.validate.outputs.version }}.exe*
           if-no-files-found: error
+          retention-days: 7
 
   macos:
     needs: validate
@@ -110,6 +111,7 @@ jobs:
           name: macos-release
           path: motuperf_cross_platform/dist/macos-arm64/MoTuPerf-v${{ needs.validate.outputs.version }}-osx-arm64.dmg*
           if-no-files-found: error
+          retention-days: 7
 
   publish:
     needs: [validate, windows, macos]
