@@ -5,6 +5,38 @@ namespace MoTuPerf.Platform.Tests
 {
     public sealed class IosProcessDiagnosticsTests
     {
+        [Theory]
+        [InlineData("phone", "15.8.8", true)]
+        [InlineData("phone", "16.7", true)]
+        [InlineData("phone", "17.0", false)]
+        [InlineData("phone", "27.0", false)]
+        [InlineData("phone", null, false)]
+        [InlineData("", "15.8.8", false)]
+        public void LegacyStatesRequireAKnownOlderDevice(string udid, string version, bool expected)
+        {
+            Assert.Equal(expected, IosLookupService.UsesLegacyProcessSnapshot(udid, version));
+        }
+
+        [Fact]
+        public void LegacySnapshotSupportsForegroundAndPlainPsFallbackDoesNotGuess()
+        {
+            var rows = IosLookupService.ParseTideviceProcesses("""
+                [
+                  {"pid":42,"name":"Game","bundle_id":"test.game","display_name":"游戏","applicationState":"Running","foregroundApplication":true},
+                  {"pid":43,"name":"Other","bundle_id":"test.other","display_name":"其他"}
+                ]
+                """);
+            Assert.Equal(2, rows.Count);
+            Assert.Equal("test.game", rows[0].BundleId);
+            Assert.Equal("游戏", rows[0].DisplayName);
+            Assert.Equal("Running", rows[0].ApplicationState);
+            Assert.True(rows[0].ForegroundApplication);
+            Assert.Equal("主进程", rows[0].PickerRole);
+            Assert.True(rows[0].Recommended);
+            Assert.False(rows[1].ForegroundApplication);
+            Assert.False(rows[1].Recommended);
+        }
+
         [Fact]
         public void PythonTracebackUsesTheFinalExceptionInsteadOfTheTracebackHeader()
         {

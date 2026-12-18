@@ -140,7 +140,7 @@ namespace MoTuPerf.Desktop
         public event PropertyChangedEventHandler PropertyChanged;
         public event Action<string> CaptureStoppedUnexpectedly;
         public event Func<ProcessInfo, CancellationToken, Task<bool>> CaptureResumeConfirmationRequested;
-        public string Version { get { return "v1.0.7"; } }
+        public string Version { get { return "v1.0.8"; } }
         public bool IsWaitingForReconnect
         {
             get { return _waitingForReconnect; }

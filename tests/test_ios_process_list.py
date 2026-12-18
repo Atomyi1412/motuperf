@@ -29,6 +29,38 @@ def _web(pid: int) -> dict[str, object]:
     }
 
 
+class LegacyIosProcessTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.path = "/var/containers/Bundle/Application/A/Game.app"
+        self.app = dict(pid=42, name="Game", display_name="游戏", bundle_id="com.example.game",
+                        realAppName=self.path + "/Game", isApplication=True, PrivateMetadata="exclude")
+        self.state = dict(pid=42, state_description="Running", execName="/private" + self.path)
+
+    def test_legacy_snapshot_preserves_tidevice_identity_and_adds_only_picker_fields(self) -> None:
+        rows = process_list.legacy_process_rows([self.app], [self.state])
+        self.assertEqual(rows, [dict(pid=42, name="Game", display_name="游戏", bundle_id="com.example.game",
+                                     applicationState="Running", foregroundApplication=True)])
+
+    def test_missing_suspended_and_mismatched_snapshots_allow_manual_selection_only(self) -> None:
+        for states in ([], [dict(self.state, state_description="Suspended")],
+                       [dict(self.state, execName=self.path + ".other")], [dict(self.state, pid=99)]):
+            with self.subTest(states=states):
+                row, = process_list.legacy_process_rows([self.app], states)
+                self.assertEqual(row["bundle_id"], "com.example.game")
+                self.assertFalse(row["foregroundApplication"])
+
+    def test_legacy_ambiguous_or_unidentified_apps_are_not_selected(self) -> None:
+        other = dict(self.app, pid=43, realAppName=self.path.replace("/A/", "/B/") + "/Game")
+        other_state = dict(self.state, pid=43, execName=self.path.replace("/A/", "/B/"))
+        rows = process_list.legacy_process_rows([self.app, other], [self.state, other_state])
+        self.assertFalse(any(row["foregroundApplication"] for row in rows))
+        switched = process_list.legacy_process_rows([self.app], [self.state, other_state])
+        self.assertFalse(switched[0]["foregroundApplication"])
+        for app in (dict(self.app, isApplication=False), dict(self.app, bundle_id=""),
+                    dict(self.app, foregroundRunning=False)):
+            self.assertFalse(process_list.legacy_process_rows([app], [self.state])[0]["foregroundApplication"])
+
+
 class IosProcessOwnershipTests(unittest.TestCase):
     def test_explicit_foreground_survives_missing_notification_snapshot(self) -> None:
         game = _app(639, "appstore", "com.scientist.twios")

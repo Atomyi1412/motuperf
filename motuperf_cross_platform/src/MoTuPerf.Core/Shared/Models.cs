@@ -525,6 +525,7 @@ namespace CSharpIosPerfMonitor
                     return Name == "com.apple.WebKit.WebContent" ? "WebContent 内容进程"
                         : Name == "com.apple.WebKit.GPU" ? "WebKit GPU 进程" : "WebKit 网络进程";
                 if ((Name ?? "").StartsWith("com.tencent.mm:appbrand", StringComparison.Ordinal)) return "小游戏进程";
+                if (ForegroundApplication && string.Equals(Platform, "ios", StringComparison.OrdinalIgnoreCase)) return "主进程";
                 if (!string.IsNullOrWhiteSpace(BundleId) && Name == BundleId) return "主进程";
                 return string.IsNullOrWhiteSpace(BundleId) ? "其他进程" : "子进程";
             }

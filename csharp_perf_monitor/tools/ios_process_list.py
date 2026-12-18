@@ -166,6 +166,39 @@ def _application_state_rows(notification: Any) -> list[dict[str, Any]]:
     return [value for value in values if isinstance(value, dict)]
 
 
+def legacy_process_rows(
+    processes: list[dict[str, Any]], states: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    # iOS 15 reports the .app directory in execName, but the binary in realAppName.
+    paths = {
+        _integer(p.get("pid")): str(p.get("realAppName") or "").removeprefix("/private")
+        for p in processes
+    }
+    matched = []
+    for state in states:
+        path = paths.get(_integer(state.get("pid")), "")
+        app = str(state.get("execName") or "").removeprefix("/private").rstrip("/")
+        if app and path and app in (path, path.rpartition("/")[0]):
+            matched.append(state)
+        elif state.get("state_description") == "Running" and _is_user_application_path(app):
+            # The target may have switched between snapshots. Do not promote a stale PID.
+            matched.clear()
+            break
+
+    # app_process_list includes installation metadata. Never serialize it wholesale.
+    return [
+        {
+            "pid": p["pid"],
+            "name": p["name"],
+            "bundle_id": p["bundle_id"],
+            "display_name": p["display_name"],
+            "applicationState": p["applicationState"],
+            "foregroundApplication": bool(p["bundle_id"]) and p["foregroundApplication"],
+        }
+        for p in apply_application_states(processes, matched)
+    ]
+
+
 async def collect_application_states(
     dvt: Any,
     initial_timeout_seconds: float = 2.5,
@@ -195,6 +228,30 @@ async def collect_application_states(
     except Exception as exc:
         print(f"iOS application-state snapshot unavailable: {exc}", file=sys.stderr, flush=True)
     return list(states_by_pid.values())
+
+
+async def _legacy_application_states(udid: str) -> list[dict[str, Any]]:
+    from pymobiledevice3.lockdown import create_using_usbmux
+    from pymobiledevice3.services.dvt.instruments.dvt_provider import DvtProvider
+
+    async with await create_using_usbmux(serial=udid, autopair=False) as device:
+        async with DvtProvider(device) as dvt:
+            return await collect_application_states(dvt, initial_timeout_seconds=1.5)
+
+
+async def emit_legacy_processes(udid: str) -> None:
+    import tidevice
+
+    device = tidevice.Device(udid)
+    apps = list(device.installation.iter_installed(app_type=None))
+    with device.connect_instruments() as instruments:
+        processes = list(instruments.app_process_list(apps))
+    try:
+        states = await asyncio.wait_for(_legacy_application_states(udid), timeout=3.0)
+    except Exception as exc:
+        print(f"iOS application-state snapshot unavailable: {type(exc).__name__}", file=sys.stderr)
+        states = []
+    print(json.dumps(legacy_process_rows(processes, states), ensure_ascii=False, separators=(",", ":")))
 
 
 async def emit_processes(udid: str, interval_ms: int) -> None:
@@ -236,9 +293,13 @@ async def emit_processes(udid: str, interval_ms: int) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--udid", required=True)
+    parser.add_argument("--legacy", action="store_true")
     parser.add_argument("--interval", type=int, default=1000)
     args = parser.parse_args()
-    asyncio.run(emit_processes(args.udid, args.interval))
+    if args.legacy:
+        asyncio.run(emit_legacy_processes(args.udid))
+    else:
+        asyncio.run(emit_processes(args.udid, args.interval))
     return 0
 
 

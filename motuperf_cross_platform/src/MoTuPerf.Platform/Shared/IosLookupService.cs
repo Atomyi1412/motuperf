@@ -309,12 +309,13 @@ namespace CSharpIosPerfMonitor
             }
             List<ProcessInfo> processes = new List<ProcessInfo>();
             bool modernIos = UsesRsd(productVersion);
-            string modernFailure = "";
-            if (modernIos)
+            bool legacySnapshot = UsesLegacyProcessSnapshot(udid, productVersion);
+            string snapshotFailure = "";
+            if (modernIos || legacySnapshot)
             {
                 try
                 {
-                    processes = await ListProcessesWithPymobiledevice3Async(udid, token);
+                    processes = await ListProcessesWithPymobiledevice3Async(udid, token, legacySnapshot);
                 }
                 catch (OperationCanceledException)
                 {
@@ -322,10 +323,8 @@ namespace CSharpIosPerfMonitor
                 }
                 catch (Exception ex)
                 {
-                    // RSD is the preferred source on iOS 17+, but a failed
-                    // developer service must not prevent a bounded legacy
-                    // process query from recovering a real selectable target.
-                    modernFailure = ex.Message;
+                    // A missing snapshot must not prevent manual selection via tidevice ps.
+                    snapshotFailure = ex.Message;
                 }
             }
             string tideviceFailure = "";
@@ -358,13 +357,13 @@ namespace CSharpIosPerfMonitor
                     tideviceFailure = "备用进程通道不可用：" + RuntimeTools.DescribeIosException(ex);
                 }
             }
-            if (processes.Count == 0 && !modernIos)
+            if (processes.Count == 0 && !modernIos && !legacySnapshot)
             {
                 processes = await ListProcessesWithPymobiledevice3Async(udid, token);
             }
-            if (processes.Count == 0 && modernIos && (!string.IsNullOrWhiteSpace(modernFailure) || !string.IsNullOrWhiteSpace(tideviceFailure)))
+            if (processes.Count == 0 && (!string.IsNullOrWhiteSpace(snapshotFailure) || !string.IsNullOrWhiteSpace(tideviceFailure)))
             {
-                throw new InvalidOperationException(CombineProcessListFailures(modernFailure, tideviceFailure));
+                throw new InvalidOperationException(CombineProcessListFailures(snapshotFailure, tideviceFailure));
             }
             foreach (ProcessInfo process in processes)
             {
@@ -458,20 +457,32 @@ namespace CSharpIosPerfMonitor
             }
         }
 
-        private static async Task<List<ProcessInfo>> ListProcessesWithPymobiledevice3Async(string udid, CancellationToken token)
+        internal static bool UsesLegacyProcessSnapshot(string udid, string productVersion)
+        {
+            return !string.IsNullOrWhiteSpace(udid)
+                && int.TryParse(productVersion?.Split('.')[0], out int major)
+                && major > 0 && major < 17;
+        }
+
+        private static async Task<List<ProcessInfo>> ListProcessesWithPymobiledevice3Async(
+            string udid, CancellationToken token, bool legacySnapshot = false)
         {
             try
             {
                 string processTool = ModernProcessListToolPath();
                 ProcessResult result = await RuntimeTools.RunPythonAsync(
-                    new[] { processTool, "--udid", udid, "--interval", "1000" },
-                    45000,
+                    legacySnapshot
+                        ? new[] { processTool, "--udid", udid, "--legacy" }
+                        : new[] { processTool, "--udid", udid, "--interval", "1000" },
+                    legacySnapshot ? 15000 : 45000,
                     token);
                 if (result.ExitCode != 0)
                 {
                     throw new InvalidOperationException(DescribeProcessListFailure(result));
                 }
-                List<ProcessInfo> processes = ParsePymobiledevice3Processes(result.Stdout);
+                List<ProcessInfo> processes = legacySnapshot
+                    ? ParseTideviceProcesses(result.Stdout)
+                    : ParsePymobiledevice3Processes(result.Stdout);
                 if (processes.Count == 0)
                 {
                     throw new InvalidOperationException("iOS 进程列表返回了空结果，请确认设备已解锁、已开启开发者模式后重试。");
@@ -580,7 +591,7 @@ namespace CSharpIosPerfMonitor
             return apps;
         }
 
-        private static List<ProcessInfo> ParseTideviceProcesses(string output)
+        internal static List<ProcessInfo> ParseTideviceProcesses(string output)
         {
             List<object> parsed = SimpleJson.Parse(output) as List<object>;
             List<ProcessInfo> processes = new List<ProcessInfo>();
